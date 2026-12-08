@@ -31,7 +31,7 @@ jobs:
         run: bun install
       - name: Create release pull request
         id: changesets
-        uses: changesets/action@v1.4.9
+        uses: changesets/action@v1.9.0
         with:
           # changesets/action runs this without a shell, so an `&&` chain here
           # only passes the rest as arguments to the first command; the
