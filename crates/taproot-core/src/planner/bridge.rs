@@ -6,7 +6,47 @@ use super::plan::{FilterExpr, OrderByExpr, OrderDirection};
 
 /// Escape `%` and `_` characters for use in SQL LIKE patterns
 fn escape_like(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+    s.replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
+}
+
+/// Build the `FilterExpr` for a scalar comparison operator (`equalTo`,
+/// `lessThan`, ...), or `None` when `op` is not one
+fn comparison(op: &str, column: String, value: Value, cast: Option<String>) -> Option<FilterExpr> {
+    Some(match op {
+        "equalTo" => FilterExpr::Eq {
+            column,
+            value,
+            cast,
+        },
+        "notEqualTo" | "distinctFrom" => FilterExpr::Ne {
+            column,
+            value,
+            cast,
+        },
+        "greaterThan" => FilterExpr::Gt {
+            column,
+            value,
+            cast,
+        },
+        "greaterThanOrEqualTo" => FilterExpr::Gte {
+            column,
+            value,
+            cast,
+        },
+        "lessThan" => FilterExpr::Lt {
+            column,
+            value,
+            cast,
+        },
+        "lessThanOrEqualTo" => FilterExpr::Lte {
+            column,
+            value,
+            cast,
+        },
+        _ => return None,
+    })
 }
 
 /// Convert a single column's `{Scalar}Filter` operator object into
@@ -23,30 +63,32 @@ fn parse_filter_ops(col: &ColumnInfo, ops: &Value, schema: &str) -> Vec<FilterEx
 
     let column = col.name.as_str();
     let suffix = col.pg_cast_suffix(schema);
-    let cast = if suffix.is_empty() { None } else { Some(suffix) };
-
-    let cmp = |make: fn(String, Value, Option<String>) -> FilterExpr, val: &Value| {
-        Some(make(column.to_string(), val.clone(), cast.clone()))
+    let cast = if suffix.is_empty() {
+        None
+    } else {
+        Some(suffix)
     };
-    let like = |pattern: String| FilterExpr::Like { column: column.to_string(), pattern };
-    let insensitive = |pattern: String| FilterExpr::ILike { column: column.to_string(), pattern };
+
+    let like = |pattern: String| FilterExpr::Like {
+        column: column.to_string(),
+        pattern,
+    };
+    let insensitive = |pattern: String| FilterExpr::ILike {
+        column: column.to_string(),
+        pattern,
+    };
 
     let mut filters = Vec::new();
 
     for (op, val) in obj {
         let expr = match op.as_str() {
-            "equalTo" => cmp(|c, v, k| FilterExpr::Eq { column: c, value: v, cast: k }, val),
-            "notEqualTo" | "distinctFrom" => {
-                cmp(|c, v, k| FilterExpr::Ne { column: c, value: v, cast: k }, val)
-            }
-            "greaterThan" => cmp(|c, v, k| FilterExpr::Gt { column: c, value: v, cast: k }, val),
-            "greaterThanOrEqualTo" => {
-                cmp(|c, v, k| FilterExpr::Gte { column: c, value: v, cast: k }, val)
-            }
-            "lessThan" => cmp(|c, v, k| FilterExpr::Lt { column: c, value: v, cast: k }, val),
-            "lessThanOrEqualTo" => {
-                cmp(|c, v, k| FilterExpr::Lte { column: c, value: v, cast: k }, val)
-            }
+            "equalTo"
+            | "notEqualTo"
+            | "distinctFrom"
+            | "greaterThan"
+            | "greaterThanOrEqualTo"
+            | "lessThan"
+            | "lessThanOrEqualTo" => comparison(op, column.to_string(), val.clone(), cast.clone()),
             "in" => val.as_array().map(|arr| FilterExpr::In {
                 column: column.to_string(),
                 values: arr.clone(),
@@ -62,11 +104,17 @@ fn parse_filter_ops(col: &ColumnInfo, ops: &Value, schema: &str) -> Vec<FilterEx
             "like" => val.as_str().map(|s| like(s.to_string())),
             "likeInsensitive" => val.as_str().map(|s| insensitive(s.to_string())),
             "includes" => val.as_str().map(|s| like(format!("%{}%", escape_like(s)))),
-            "includesInsensitive" => val.as_str().map(|s| insensitive(format!("%{}%", escape_like(s)))),
+            "includesInsensitive" => val
+                .as_str()
+                .map(|s| insensitive(format!("%{}%", escape_like(s)))),
             "startsWith" => val.as_str().map(|s| like(format!("{}%", escape_like(s)))),
-            "startsWithInsensitive" => val.as_str().map(|s| insensitive(format!("{}%", escape_like(s)))),
+            "startsWithInsensitive" => val
+                .as_str()
+                .map(|s| insensitive(format!("{}%", escape_like(s)))),
             "endsWith" => val.as_str().map(|s| like(format!("%{}", escape_like(s)))),
-            "endsWithInsensitive" => val.as_str().map(|s| insensitive(format!("%{}", escape_like(s)))),
+            "endsWithInsensitive" => val
+                .as_str()
+                .map(|s| insensitive(format!("%{}", escape_like(s)))),
             "isNull" => val.as_bool().map(|b| FilterExpr::IsNull {
                 column: column.to_string(),
                 is_null: b,
@@ -159,7 +207,11 @@ pub fn condition_to_filter(
             .find(|c| crate::introspect::column_field_name(&c.name) == key.as_str())
         {
             let suffix = col.pg_cast_suffix(schema);
-            let cast = if suffix.is_empty() { None } else { Some(suffix) };
+            let cast = if suffix.is_empty() {
+                None
+            } else {
+                Some(suffix)
+            };
             filters.push(FilterExpr::Eq {
                 column: col.name.clone(),
                 value: val.clone(),
@@ -260,9 +312,7 @@ pub fn order_to_exprs(order_by: &Value, columns: &[ColumnInfo]) -> Vec<OrderByEx
             // Try each suffix longest-first
             let (col_part, direction) = DIRECTION_SUFFIXES
                 .iter()
-                .find_map(|(suffix, dir)| {
-                    s.strip_suffix(suffix).map(|col| (col, *dir))
-                })?;
+                .find_map(|(suffix, dir)| s.strip_suffix(suffix).map(|col| (col, *dir)))?;
 
             // Match the enum's column token against each column's order token
             // (e.g. ROW_ID -> the `id` column), skipping unknown columns
@@ -310,7 +360,8 @@ mod tests {
 
     #[test]
     fn multiple_columns() {
-        let condition = serde_json::json!({ "name": { "equalTo": "Alice" }, "email": { "like": "%example%" } });
+        let condition =
+            serde_json::json!({ "name": { "equalTo": "Alice" }, "email": { "like": "%example%" } });
         let result = condition_to_filter(&condition, &test_columns(), "public");
         assert!(result.is_some());
     }

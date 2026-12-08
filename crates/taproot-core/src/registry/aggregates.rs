@@ -237,7 +237,11 @@ fn write_agg_object(sql: &mut String, agg: &str, alias: &str, cols: &[&ColumnInf
             let _ = write!(sql, ", ");
         }
         let field_name = crate::introspect::column_field_name(&col.name);
-        let _ = write!(sql, "'{field_name}', {agg}({col})", col = quote_ident(&col.name));
+        let _ = write!(
+            sql,
+            "'{field_name}', {agg}({col})",
+            col = quote_ident(&col.name)
+        );
     }
     let _ = write!(sql, ") AS {alias}");
 }
@@ -400,10 +404,7 @@ mod tests {
 
     #[test]
     fn aggregate_sql_no_numeric_columns() {
-        let columns = vec![
-            make_column("name", "text"),
-            make_column("email", "varchar"),
-        ];
+        let columns = vec![make_column("name", "text"), make_column("email", "varchar")];
 
         let sql = build_aggregate_sql("public", "users", &columns, &AggregateFields::all());
 
@@ -416,10 +417,7 @@ mod tests {
 
     #[test]
     fn aggregate_sql_excludes_non_orderable_from_minmax() {
-        let columns = vec![
-            make_column("id", "int4"),
-            make_column("metadata", "jsonb"),
-        ];
+        let columns = vec![make_column("id", "int4"), make_column("metadata", "jsonb")];
 
         let sql = build_aggregate_sql("public", "items", &columns, &AggregateFields::all());
 

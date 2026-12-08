@@ -4,7 +4,7 @@
 //! and a response builder that assembles the JSON structure resolvers expect.
 
 use async_graphql::dynamic::{Field, FieldFuture, FieldValue, Object, TypeRef};
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 
 /// Prefix used in cursor values before the offset
 const CURSOR_PREFIX: &str = "cursor:";
@@ -136,36 +136,28 @@ pub fn build_page_info_type() -> Object {
                 })
             },
         ))
-        .field(Field::new(
-            "startCursor",
-            TypeRef::named("Cursor"),
-            |ctx| {
-                FieldFuture::new(async move {
-                    let parent = ctx.parent_value.try_to_value()?;
-                    let value = extract_field(parent, "startCursor");
+        .field(Field::new("startCursor", TypeRef::named("Cursor"), |ctx| {
+            FieldFuture::new(async move {
+                let parent = ctx.parent_value.try_to_value()?;
+                let value = extract_field(parent, "startCursor");
 
-                    match value {
-                        async_graphql::Value::Null => Ok(None),
-                        v => Ok(Some(FieldValue::value(v))),
-                    }
-                })
-            },
-        ))
-        .field(Field::new(
-            "endCursor",
-            TypeRef::named("Cursor"),
-            |ctx| {
-                FieldFuture::new(async move {
-                    let parent = ctx.parent_value.try_to_value()?;
-                    let value = extract_field(parent, "endCursor");
+                match value {
+                    async_graphql::Value::Null => Ok(None),
+                    v => Ok(Some(FieldValue::value(v))),
+                }
+            })
+        }))
+        .field(Field::new("endCursor", TypeRef::named("Cursor"), |ctx| {
+            FieldFuture::new(async move {
+                let parent = ctx.parent_value.try_to_value()?;
+                let value = extract_field(parent, "endCursor");
 
-                    match value {
-                        async_graphql::Value::Null => Ok(None),
-                        v => Ok(Some(FieldValue::value(v))),
-                    }
-                })
-            },
-        ))
+                match value {
+                    async_graphql::Value::Null => Ok(None),
+                    v => Ok(Some(FieldValue::value(v))),
+                }
+            })
+        }))
 }
 
 /// Build a `{Type}Connection` object type.
@@ -243,18 +235,14 @@ pub fn build_edge_type(type_name: &str) -> Object {
                 Ok(Some(FieldValue::value(value)))
             })
         }))
-        .field(Field::new(
-            "cursor",
-            TypeRef::named_nn("Cursor"),
-            |ctx| {
-                FieldFuture::new(async move {
-                    let parent = ctx.parent_value.try_to_value()?;
-                    let value = extract_field(parent, "cursor");
+        .field(Field::new("cursor", TypeRef::named_nn("Cursor"), |ctx| {
+            FieldFuture::new(async move {
+                let parent = ctx.parent_value.try_to_value()?;
+                let value = extract_field(parent, "cursor");
 
-                    Ok(Some(FieldValue::value(value)))
-                })
-            },
-        ))
+                Ok(Some(FieldValue::value(value)))
+            })
+        }))
 }
 
 /// Build the JSON structure that connection resolvers expect.
@@ -323,10 +311,7 @@ fn extract_list(parent: &async_graphql::Value, key: &str) -> Vec<FieldValue<'sta
     if let async_graphql::Value::Object(map) = parent
         && let Some(async_graphql::Value::List(items)) = map.get(key)
     {
-        return items
-            .iter()
-            .map(|v| FieldValue::value(v.clone()))
-            .collect();
+        return items.iter().map(|v| FieldValue::value(v.clone())).collect();
     }
 
     vec![]
@@ -423,7 +408,11 @@ mod tests {
         for offset in [0, 1, 42, 999, 100_000] {
             let encoded = encode_cursor(offset);
             let decoded = decode_cursor(&encoded);
-            assert_eq!(decoded, Some(offset), "roundtrip failed for offset {offset}");
+            assert_eq!(
+                decoded,
+                Some(offset),
+                "roundtrip failed for offset {offset}"
+            );
         }
     }
 
@@ -488,10 +477,7 @@ mod tests {
 
     #[test]
     fn last_page_detection() {
-        let rows = vec![
-            serde_json::json!({"id": 3}),
-            serde_json::json!({"id": 4}),
-        ];
+        let rows = vec![serde_json::json!({"id": 3}), serde_json::json!({"id": 4})];
 
         // Offset 2, total 4 — this is the last page
         let response = build_connection_response(rows, 2, 4);

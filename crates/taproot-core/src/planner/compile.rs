@@ -30,26 +30,42 @@ fn compile_binop(
 #[must_use]
 pub fn compile_filter(expr: &FilterExpr, param_offset: usize) -> (String, Vec<Value>) {
     match expr {
-        FilterExpr::Eq { column, value, cast } => {
-            compile_binop(column, "=", value, param_offset, cast.as_deref())
-        }
-        FilterExpr::Ne { column, value, cast } => {
-            compile_binop(column, "!=", value, param_offset, cast.as_deref())
-        }
-        FilterExpr::Gt { column, value, cast } => {
-            compile_binop(column, ">", value, param_offset, cast.as_deref())
-        }
-        FilterExpr::Gte { column, value, cast } => {
-            compile_binop(column, ">=", value, param_offset, cast.as_deref())
-        }
-        FilterExpr::Lt { column, value, cast } => {
-            compile_binop(column, "<", value, param_offset, cast.as_deref())
-        }
-        FilterExpr::Lte { column, value, cast } => {
-            compile_binop(column, "<=", value, param_offset, cast.as_deref())
-        }
+        FilterExpr::Eq {
+            column,
+            value,
+            cast,
+        } => compile_binop(column, "=", value, param_offset, cast.as_deref()),
+        FilterExpr::Ne {
+            column,
+            value,
+            cast,
+        } => compile_binop(column, "!=", value, param_offset, cast.as_deref()),
+        FilterExpr::Gt {
+            column,
+            value,
+            cast,
+        } => compile_binop(column, ">", value, param_offset, cast.as_deref()),
+        FilterExpr::Gte {
+            column,
+            value,
+            cast,
+        } => compile_binop(column, ">=", value, param_offset, cast.as_deref()),
+        FilterExpr::Lt {
+            column,
+            value,
+            cast,
+        } => compile_binop(column, "<", value, param_offset, cast.as_deref()),
+        FilterExpr::Lte {
+            column,
+            value,
+            cast,
+        } => compile_binop(column, "<=", value, param_offset, cast.as_deref()),
 
-        FilterExpr::In { column, values, cast } => {
+        FilterExpr::In {
+            column,
+            values,
+            cast,
+        } => {
             let cast = cast.as_deref().unwrap_or_default();
             let placeholders: Vec<String> = (0..values.len())
                 .map(|i| format!("${}{cast}", param_offset + i))
@@ -74,7 +90,12 @@ pub fn compile_filter(expr: &FilterExpr, param_offset: usize) -> (String, Vec<Va
             (sql, vec![])
         }
 
-        FilterExpr::ArrayAny { column, op, value, cast } => {
+        FilterExpr::ArrayAny {
+            column,
+            op,
+            value,
+            cast,
+        } => {
             let cast = cast.as_deref().unwrap_or_default();
             let sql = format!("${param_offset}{cast} {op} ANY({})", quote_ident(column));
             (sql, vec![value.clone()])
@@ -94,7 +115,11 @@ pub fn compile_filter(expr: &FilterExpr, param_offset: usize) -> (String, Vec<Va
 
 /// Compile a compound expression (AND / OR) by recursively compiling children
 /// and tracking the running param offset
-fn compile_compound(children: &[FilterExpr], joiner: &str, param_offset: usize) -> (String, Vec<Value>) {
+fn compile_compound(
+    children: &[FilterExpr],
+    joiner: &str,
+    param_offset: usize,
+) -> (String, Vec<Value>) {
     let mut fragments = Vec::with_capacity(children.len());
     let mut all_params = Vec::new();
     let mut offset = param_offset;
@@ -126,7 +151,13 @@ const fn compile_direction(dir: OrderDirection) -> &'static str {
 fn compile_order_by(exprs: &[OrderByExpr]) -> String {
     let parts: Vec<String> = exprs
         .iter()
-        .map(|e| format!("{} {}", quote_ident(&e.column), compile_direction(e.direction)))
+        .map(|e| {
+            format!(
+                "{} {}",
+                quote_ident(&e.column),
+                compile_direction(e.direction)
+            )
+        })
         .collect();
     parts.join(", ")
 }
@@ -308,8 +339,7 @@ fn compile_scan_with_laterals(
     let mut lateral_clauses = String::new();
     for (i, lateral) in laterals.iter().enumerate() {
         let prefix = format!("lj{i}");
-        let (clause, params) =
-            compile_lateral_clause(lateral, "t", &prefix, &mut param_offset);
+        let (clause, params) = compile_lateral_clause(lateral, "t", &prefix, &mut param_offset);
         all_params.extend(params);
         lateral_clauses.push_str(&clause);
     }
@@ -412,9 +442,7 @@ pub fn compile_plan(plan: &PlanNode) -> (String, Vec<Value>) {
             keys,
             ..
         } => {
-            let placeholders: Vec<String> = (1..=keys.len())
-                .map(|i| format!("${i}"))
-                .collect();
+            let placeholders: Vec<String> = (1..=keys.len()).map(|i| format!("${i}")).collect();
             let sql = format!(
                 "SELECT row_to_json(t.*) FROM {}.{} t WHERE {} IN ({})",
                 quote_ident(schema),
@@ -466,7 +494,11 @@ mod tests {
 
     #[test]
     fn compile_eq() {
-        let expr = FilterExpr::Eq { column: "name".into(), value: serde_json::json!("Alice"), cast: None };
+        let expr = FilterExpr::Eq {
+            column: "name".into(),
+            value: serde_json::json!("Alice"),
+            cast: None,
+        };
         let (sql, params) = compile_filter(&expr, 1);
         assert_eq!(sql, "\"name\" = $1");
         assert_eq!(params, vec![serde_json::json!("Alice")]);
@@ -474,7 +506,11 @@ mod tests {
 
     #[test]
     fn compile_in() {
-        let expr = FilterExpr::In { column: "id".into(), values: vec![serde_json::json!("a"), serde_json::json!("b")], cast: None };
+        let expr = FilterExpr::In {
+            column: "id".into(),
+            values: vec![serde_json::json!("a"), serde_json::json!("b")],
+            cast: None,
+        };
         let (sql, params) = compile_filter(&expr, 1);
         assert_eq!(sql, "\"id\" IN ($1, $2)");
         assert_eq!(params.len(), 2);
@@ -482,7 +518,10 @@ mod tests {
 
     #[test]
     fn compile_is_null() {
-        let expr = FilterExpr::IsNull { column: "deleted_at".into(), is_null: true };
+        let expr = FilterExpr::IsNull {
+            column: "deleted_at".into(),
+            is_null: true,
+        };
         let (sql, params) = compile_filter(&expr, 1);
         assert_eq!(sql, "\"deleted_at\" IS NULL");
         assert!(params.is_empty());
@@ -490,7 +529,10 @@ mod tests {
 
     #[test]
     fn compile_is_not_null() {
-        let expr = FilterExpr::IsNull { column: "deleted_at".into(), is_null: false };
+        let expr = FilterExpr::IsNull {
+            column: "deleted_at".into(),
+            is_null: false,
+        };
         let (sql, params) = compile_filter(&expr, 1);
         assert_eq!(sql, "\"deleted_at\" IS NOT NULL");
         assert!(params.is_empty());
@@ -499,8 +541,16 @@ mod tests {
     #[test]
     fn compile_and() {
         let expr = FilterExpr::And(vec![
-            FilterExpr::Eq { column: "a".into(), value: serde_json::json!(1), cast: None },
-            FilterExpr::Eq { column: "b".into(), value: serde_json::json!(2), cast: None },
+            FilterExpr::Eq {
+                column: "a".into(),
+                value: serde_json::json!(1),
+                cast: None,
+            },
+            FilterExpr::Eq {
+                column: "b".into(),
+                value: serde_json::json!(2),
+                cast: None,
+            },
         ]);
         let (sql, params) = compile_filter(&expr, 1);
         assert_eq!(sql, "(\"a\" = $1 AND \"b\" = $2)");
@@ -510,8 +560,16 @@ mod tests {
     #[test]
     fn compile_or() {
         let expr = FilterExpr::Or(vec![
-            FilterExpr::Eq { column: "x".into(), value: serde_json::json!(1), cast: None },
-            FilterExpr::Eq { column: "y".into(), value: serde_json::json!(2), cast: None },
+            FilterExpr::Eq {
+                column: "x".into(),
+                value: serde_json::json!(1),
+                cast: None,
+            },
+            FilterExpr::Eq {
+                column: "y".into(),
+                value: serde_json::json!(2),
+                cast: None,
+            },
         ]);
         let (sql, params) = compile_filter(&expr, 1);
         assert_eq!(sql, "(\"x\" = $1 OR \"y\" = $2)");
@@ -520,7 +578,11 @@ mod tests {
 
     #[test]
     fn compile_not() {
-        let expr = FilterExpr::Not(Box::new(FilterExpr::Eq { column: "active".into(), value: serde_json::json!(false), cast: None }));
+        let expr = FilterExpr::Not(Box::new(FilterExpr::Eq {
+            column: "active".into(),
+            value: serde_json::json!(false),
+            cast: None,
+        }));
         let (sql, params) = compile_filter(&expr, 1);
         assert_eq!(sql, "NOT (\"active\" = $1)");
         assert_eq!(params.len(), 1);
@@ -528,7 +590,10 @@ mod tests {
 
     #[test]
     fn compile_like() {
-        let expr = FilterExpr::Like { column: "name".into(), pattern: "%test%".into() };
+        let expr = FilterExpr::Like {
+            column: "name".into(),
+            pattern: "%test%".into(),
+        };
         let (sql, params) = compile_filter(&expr, 1);
         assert_eq!(sql, "\"name\" LIKE $1");
         assert_eq!(params, vec![serde_json::json!("%test%")]);
@@ -536,14 +601,21 @@ mod tests {
 
     #[test]
     fn compile_param_offset() {
-        let expr = FilterExpr::Eq { column: "x".into(), value: serde_json::json!(42), cast: None };
+        let expr = FilterExpr::Eq {
+            column: "x".into(),
+            value: serde_json::json!(42),
+            cast: None,
+        };
         let (sql, _) = compile_filter(&expr, 5);
         assert_eq!(sql, "\"x\" = $5");
     }
 
     #[test]
     fn compile_raw() {
-        let expr = FilterExpr::Raw { sql: "current_setting('app.tenant_id') = tenant_id".into(), params: vec![] };
+        let expr = FilterExpr::Raw {
+            sql: "current_setting('app.tenant_id') = tenant_id".into(),
+            params: vec![],
+        };
         let (sql, params) = compile_filter(&expr, 1);
         assert_eq!(sql, "current_setting('app.tenant_id') = tenant_id");
         assert!(params.is_empty());
@@ -552,11 +624,46 @@ mod tests {
     #[test]
     fn compile_comparison_operators() {
         for (expr, op) in [
-            (FilterExpr::Gt { column: "a".into(), value: serde_json::json!(1), cast: None }, ">"),
-            (FilterExpr::Gte { column: "a".into(), value: serde_json::json!(1), cast: None }, ">="),
-            (FilterExpr::Lt { column: "a".into(), value: serde_json::json!(1), cast: None }, "<"),
-            (FilterExpr::Lte { column: "a".into(), value: serde_json::json!(1), cast: None }, "<="),
-            (FilterExpr::Ne { column: "a".into(), value: serde_json::json!(1), cast: None }, "!="),
+            (
+                FilterExpr::Gt {
+                    column: "a".into(),
+                    value: serde_json::json!(1),
+                    cast: None,
+                },
+                ">",
+            ),
+            (
+                FilterExpr::Gte {
+                    column: "a".into(),
+                    value: serde_json::json!(1),
+                    cast: None,
+                },
+                ">=",
+            ),
+            (
+                FilterExpr::Lt {
+                    column: "a".into(),
+                    value: serde_json::json!(1),
+                    cast: None,
+                },
+                "<",
+            ),
+            (
+                FilterExpr::Lte {
+                    column: "a".into(),
+                    value: serde_json::json!(1),
+                    cast: None,
+                },
+                "<=",
+            ),
+            (
+                FilterExpr::Ne {
+                    column: "a".into(),
+                    value: serde_json::json!(1),
+                    cast: None,
+                },
+                "!=",
+            ),
         ] {
             let (sql, _) = compile_filter(&expr, 1);
             assert_eq!(sql, format!("\"a\" {op} $1"));
@@ -584,14 +691,21 @@ mod tests {
         let plan = PlanNode::Scan {
             schema: "public".into(),
             table: "users".into(),
-            filter: Some(FilterExpr::Eq { column: "id".into(), value: serde_json::json!("abc"), cast: None }),
+            filter: Some(FilterExpr::Eq {
+                column: "id".into(),
+                value: serde_json::json!("abc"),
+                cast: None,
+            }),
             order_by: None,
             limit: None,
             offset: None,
             selections: vec![],
         };
         let (sql, params) = compile_plan(&plan);
-        assert_eq!(sql, "SELECT row_to_json(t.*) FROM \"public\".\"users\" t WHERE \"id\" = $1");
+        assert_eq!(
+            sql,
+            "SELECT row_to_json(t.*) FROM \"public\".\"users\" t WHERE \"id\" = $1"
+        );
         assert_eq!(params, vec![serde_json::json!("abc")]);
     }
 
@@ -602,8 +716,14 @@ mod tests {
             table: "users".into(),
             filter: None,
             order_by: Some(vec![
-                OrderByExpr { column: "name".into(), direction: OrderDirection::Asc },
-                OrderByExpr { column: "id".into(), direction: OrderDirection::DescNullsLast },
+                OrderByExpr {
+                    column: "name".into(),
+                    direction: OrderDirection::Asc,
+                },
+                OrderByExpr {
+                    column: "id".into(),
+                    direction: OrderDirection::DescNullsLast,
+                },
             ]),
             limit: Some(10),
             offset: Some(20),
@@ -623,7 +743,11 @@ mod tests {
             schema: "public".into(),
             table: "users".into(),
             key_column: "id".into(),
-            keys: vec![serde_json::json!("a"), serde_json::json!("b"), serde_json::json!("c")],
+            keys: vec![
+                serde_json::json!("a"),
+                serde_json::json!("b"),
+                serde_json::json!("c"),
+            ],
             selections: vec![],
         };
         let (sql, params) = compile_plan(&plan);
@@ -657,8 +781,14 @@ mod tests {
         };
         let (sql, params) = compile_plan(&plan);
         assert!(sql.contains("LATERAL"), "SQL should contain LATERAL: {sql}");
-        assert!(sql.contains("json_agg"), "SQL should aggregate child rows: {sql}");
-        assert!(sql.contains("\"author_id\" = t.\"id\""), "SQL should join on FK=PK: {sql}");
+        assert!(
+            sql.contains("json_agg"),
+            "SQL should aggregate child rows: {sql}"
+        );
+        assert!(
+            sql.contains("\"author_id\" = t.\"id\""),
+            "SQL should join on FK=PK: {sql}"
+        );
         assert!(params.is_empty());
     }
 
@@ -678,7 +808,8 @@ mod tests {
                 child_key: "author_id".into(),
                 filter: Some(FilterExpr::Eq {
                     column: "published".into(),
-                    value: serde_json::json!(true), cast: None,
+                    value: serde_json::json!(true),
+                    cast: None,
                 }),
                 order_by: None,
                 limit: None,
@@ -687,7 +818,10 @@ mod tests {
             }],
         };
         let (sql, params) = compile_plan(&plan);
-        assert!(sql.contains("\"published\" = $1"), "SQL should contain child filter: {sql}");
+        assert!(
+            sql.contains("\"published\" = $1"),
+            "SQL should contain child filter: {sql}"
+        );
         assert_eq!(params.len(), 1);
     }
 
@@ -716,7 +850,10 @@ mod tests {
             }],
         };
         let (sql, params) = compile_plan(&plan);
-        assert!(sql.contains("ORDER BY"), "SQL should contain ORDER BY: {sql}");
+        assert!(
+            sql.contains("ORDER BY"),
+            "SQL should contain ORDER BY: {sql}"
+        );
         assert!(sql.contains("LIMIT 10"), "SQL should contain LIMIT: {sql}");
         assert!(sql.contains("OFFSET 5"), "SQL should contain OFFSET: {sql}");
         assert!(params.is_empty());
@@ -729,7 +866,8 @@ mod tests {
             table: "users".into(),
             filter: Some(FilterExpr::Eq {
                 column: "active".into(),
-                value: serde_json::json!(true), cast: None,
+                value: serde_json::json!(true),
+                cast: None,
             }),
             order_by: None,
             limit: None,
@@ -747,8 +885,14 @@ mod tests {
             }],
         };
         let (sql, params) = compile_plan(&plan);
-        assert!(sql.contains("\"active\" = $1"), "Parent filter should be present: {sql}");
-        assert!(sql.contains("LATERAL"), "Lateral join should still be present: {sql}");
+        assert!(
+            sql.contains("\"active\" = $1"),
+            "Parent filter should be present: {sql}"
+        );
+        assert!(
+            sql.contains("LATERAL"),
+            "Lateral join should still be present: {sql}"
+        );
         assert_eq!(params.len(), 1);
     }
 
@@ -789,8 +933,14 @@ mod tests {
         let (sql, params) = compile_plan(&plan);
         assert!(sql.contains("lj0"), "SQL should contain lj0 alias: {sql}");
         assert!(sql.contains("lj1"), "SQL should contain lj1 alias: {sql}");
-        assert!(sql.contains("\"__lateral_posts\""), "SQL should contain __lateral_posts column: {sql}");
-        assert!(sql.contains("\"__lateral_comments\""), "SQL should contain __lateral_comments column: {sql}");
+        assert!(
+            sql.contains("\"__lateral_posts\""),
+            "SQL should contain __lateral_posts column: {sql}"
+        );
+        assert!(
+            sql.contains("\"__lateral_comments\""),
+            "SQL should contain __lateral_comments column: {sql}"
+        );
         assert!(params.is_empty());
     }
 
@@ -801,7 +951,8 @@ mod tests {
             table: "users".into(),
             filter: Some(FilterExpr::Eq {
                 column: "active".into(),
-                value: serde_json::json!(true), cast: None,
+                value: serde_json::json!(true),
+                cast: None,
             }),
             order_by: None,
             limit: None,
@@ -813,7 +964,8 @@ mod tests {
                 child_key: "author_id".into(),
                 filter: Some(FilterExpr::Eq {
                     column: "published".into(),
-                    value: serde_json::json!(true), cast: None,
+                    value: serde_json::json!(true),
+                    cast: None,
                 }),
                 order_by: None,
                 limit: None,
@@ -823,9 +975,15 @@ mod tests {
         };
         let (sql, params) = compile_plan(&plan);
         // Child filter is compiled first (inside the lateral subquery)
-        assert!(sql.contains("\"published\" = $1"), "Child filter should get $1: {sql}");
+        assert!(
+            sql.contains("\"published\" = $1"),
+            "Child filter should get $1: {sql}"
+        );
         // Parent filter is compiled after lateral joins
-        assert!(sql.contains("\"active\" = $2"), "Parent filter should get $2: {sql}");
+        assert!(
+            sql.contains("\"active\" = $2"),
+            "Parent filter should get $2: {sql}"
+        );
         assert_eq!(params.len(), 2);
     }
 
@@ -863,13 +1021,25 @@ mod tests {
         let (sql, params) = compile_plan(&plan);
 
         let lateral_count = sql.matches("LATERAL").count();
-        assert!(lateral_count >= 2, "Should have at least 2 LATERAL clauses: {sql}");
+        assert!(
+            lateral_count >= 2,
+            "Should have at least 2 LATERAL clauses: {sql}"
+        );
         assert!(sql.contains("\"posts\""), "Should reference posts: {sql}");
-        assert!(sql.contains("\"comments\""), "Should reference comments: {sql}");
+        assert!(
+            sql.contains("\"comments\""),
+            "Should reference comments: {sql}"
+        );
         let agg_count = sql.matches("json_agg").count();
         assert!(agg_count >= 2, "Should have at least 2 json_agg: {sql}");
-        assert!(sql.contains("__lateral_posts"), "Should have lateral key for posts: {sql}");
-        assert!(sql.contains("__lateral_comments"), "Should have lateral key for comments: {sql}");
+        assert!(
+            sql.contains("__lateral_posts"),
+            "Should have lateral key for posts: {sql}"
+        );
+        assert!(
+            sql.contains("__lateral_comments"),
+            "Should have lateral key for comments: {sql}"
+        );
         assert!(params.is_empty());
     }
 
@@ -880,7 +1050,8 @@ mod tests {
             table: "users".into(),
             filter: Some(FilterExpr::Eq {
                 column: "active".into(),
-                value: serde_json::json!(true), cast: None,
+                value: serde_json::json!(true),
+                cast: None,
             }),
             order_by: None,
             limit: None,
@@ -892,7 +1063,8 @@ mod tests {
                 child_key: "author_id".into(),
                 filter: Some(FilterExpr::Eq {
                     column: "published".into(),
-                    value: serde_json::json!(true), cast: None,
+                    value: serde_json::json!(true),
+                    cast: None,
                 }),
                 order_by: None,
                 limit: None,
@@ -904,7 +1076,8 @@ mod tests {
                     child_key: "post_id".into(),
                     filter: Some(FilterExpr::Eq {
                         column: "approved".into(),
-                        value: serde_json::json!(true), cast: None,
+                        value: serde_json::json!(true),
+                        cast: None,
                     }),
                     order_by: None,
                     limit: None,
@@ -916,7 +1089,10 @@ mod tests {
         let (sql, params) = compile_plan(&plan);
         assert_eq!(params.len(), 3, "Should have 3 filter params: {sql}");
         assert!(sql.contains("\"published\""), "Should filter posts: {sql}");
-        assert!(sql.contains("\"approved\""), "Should filter comments: {sql}");
+        assert!(
+            sql.contains("\"approved\""),
+            "Should filter comments: {sql}"
+        );
         assert!(sql.contains("\"active\""), "Should filter users: {sql}");
     }
 
@@ -925,7 +1101,11 @@ mod tests {
         let plan = PlanNode::Scan {
             schema: "public".into(),
             table: "posts".into(),
-            filter: Some(FilterExpr::Eq { column: "author_id".into(), value: serde_json::json!("u1"), cast: None }),
+            filter: Some(FilterExpr::Eq {
+                column: "author_id".into(),
+                value: serde_json::json!("u1"),
+                cast: None,
+            }),
             order_by: None,
             limit: None,
             offset: None,

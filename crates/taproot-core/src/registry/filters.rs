@@ -94,7 +94,10 @@ const SCALAR_CONDITIONS: &[ScalarConditionDef] = &[
 /// - String only: `like`, `ilike`, `startsWith`, `endsWith`
 #[must_use]
 pub fn build_scalar_conditions() -> Vec<InputObject> {
-    SCALAR_CONDITIONS.iter().map(build_scalar_condition).collect()
+    SCALAR_CONDITIONS
+        .iter()
+        .map(build_scalar_condition)
+        .collect()
 }
 
 /// Build a single scalar condition input type from its definition
@@ -204,17 +207,29 @@ fn build_scalar_filter(def: &ScalarConditionDef) -> InputObject {
             .field(InputValue::new("lessThan", TypeRef::named(scalar)))
             .field(InputValue::new("lessThanOrEqualTo", TypeRef::named(scalar)))
             .field(InputValue::new("greaterThan", TypeRef::named(scalar)))
-            .field(InputValue::new("greaterThanOrEqualTo", TypeRef::named(scalar)));
+            .field(InputValue::new(
+                "greaterThanOrEqualTo",
+                TypeRef::named(scalar),
+            ));
     }
 
     if def.has_pattern {
         input = input
             .field(InputValue::new("includes", TypeRef::named("String")))
-            .field(InputValue::new("includesInsensitive", TypeRef::named("String")))
+            .field(InputValue::new(
+                "includesInsensitive",
+                TypeRef::named("String"),
+            ))
             .field(InputValue::new("startsWith", TypeRef::named("String")))
-            .field(InputValue::new("startsWithInsensitive", TypeRef::named("String")))
+            .field(InputValue::new(
+                "startsWithInsensitive",
+                TypeRef::named("String"),
+            ))
             .field(InputValue::new("endsWith", TypeRef::named("String")))
-            .field(InputValue::new("endsWithInsensitive", TypeRef::named("String")))
+            .field(InputValue::new(
+                "endsWithInsensitive",
+                TypeRef::named("String"),
+            ))
             .field(InputValue::new("like", TypeRef::named("String")))
             .field(InputValue::new("likeInsensitive", TypeRef::named("String")));
     }
@@ -257,9 +272,15 @@ fn build_scalar_list_filter(def: &ScalarConditionDef) -> InputObject {
     if def.has_ordering {
         input = input
             .field(InputValue::new("anyLessThan", TypeRef::named(scalar)))
-            .field(InputValue::new("anyLessThanOrEqualTo", TypeRef::named(scalar)))
+            .field(InputValue::new(
+                "anyLessThanOrEqualTo",
+                TypeRef::named(scalar),
+            ))
             .field(InputValue::new("anyGreaterThan", TypeRef::named(scalar)))
-            .field(InputValue::new("anyGreaterThanOrEqualTo", TypeRef::named(scalar)));
+            .field(InputValue::new(
+                "anyGreaterThanOrEqualTo",
+                TypeRef::named(scalar),
+            ));
     }
 
     input
@@ -367,8 +388,7 @@ pub fn condition_to_sql(
                 // Column-level condition
                 if table.columns.iter().any(|c| c.name == *column_name) {
                     let offset = param_offset + params.len();
-                    let (sql, col_params) =
-                        column_condition_to_sql(column_name, value, offset);
+                    let (sql, col_params) = column_condition_to_sql(column_name, value, offset);
                     if !sql.is_empty() {
                         clauses.push(sql);
                         params.extend(col_params);
@@ -704,7 +724,10 @@ mod tests {
     fn condition_type_lookup() {
         assert_eq!(condition_type_for_scalar("String"), Some("StringCondition"));
         assert_eq!(condition_type_for_scalar("Int"), Some("IntCondition"));
-        assert_eq!(condition_type_for_scalar("Boolean"), Some("BooleanCondition"));
+        assert_eq!(
+            condition_type_for_scalar("Boolean"),
+            Some("BooleanCondition")
+        );
         assert_eq!(condition_type_for_scalar("UUID"), Some("UUIDCondition"));
         assert_eq!(condition_type_for_scalar("Unknown"), None);
     }

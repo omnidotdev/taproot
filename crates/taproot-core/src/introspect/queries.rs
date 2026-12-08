@@ -103,11 +103,7 @@ async fn fetch_tables(
 }
 
 /// Fetch column metadata for a specific table.
-async fn fetch_columns(
-    db: &dyn Database,
-    schema: &str,
-    table: &str,
-) -> Result<Vec<ColumnInfo>> {
+async fn fetch_columns(db: &dyn Database, schema: &str, table: &str) -> Result<Vec<ColumnInfo>> {
     let sql = format!(
         "SELECT
             c.column_name,
@@ -145,7 +141,9 @@ async fn fetch_columns(
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or("")
                 .is_empty()
-                && !row.get("column_default").is_none_or(serde_json::Value::is_null),
+                && !row
+                    .get("column_default")
+                    .is_none_or(serde_json::Value::is_null),
             is_generated: str_field(row, "is_generated").unwrap_or_default() == "ALWAYS",
             is_array,
             comment: opt_str_field(row, "column_comment"),
@@ -255,8 +253,7 @@ async fn fetch_foreign_keys(
     let rows = db.query_raw(&sql).await?;
 
     // Group by constraint name
-    let mut fks: std::collections::BTreeMap<String, ForeignKey> =
-        std::collections::BTreeMap::new();
+    let mut fks: std::collections::BTreeMap<String, ForeignKey> = std::collections::BTreeMap::new();
 
     for row in &rows {
         let name = str_field(row, "constraint_name")?;
@@ -295,8 +292,7 @@ async fn fetch_enums(db: &dyn Database, schema: &str) -> Result<Vec<EnumInfo>> {
     let rows = db.query_raw(&sql).await?;
 
     // Group values by enum name
-    let mut enums: std::collections::BTreeMap<String, EnumInfo> =
-        std::collections::BTreeMap::new();
+    let mut enums: std::collections::BTreeMap<String, EnumInfo> = std::collections::BTreeMap::new();
 
     for row in &rows {
         let name = str_field(row, "enum_name")?;
@@ -315,10 +311,7 @@ async fn fetch_enums(db: &dyn Database, schema: &str) -> Result<Vec<EnumInfo>> {
 }
 
 /// Fetch all composite types in a schema.
-async fn fetch_composite_types(
-    db: &dyn Database,
-    schema: &str,
-) -> Result<Vec<CompositeTypeInfo>> {
+async fn fetch_composite_types(db: &dyn Database, schema: &str) -> Result<Vec<CompositeTypeInfo>> {
     let sql = format!(
         "SELECT
             t.typname AS type_name,

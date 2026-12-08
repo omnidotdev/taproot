@@ -24,7 +24,9 @@ pub fn map_udt_to_graphql(udt_name: &str) -> (&'static str, bool) {
         "float4" | "real" | "float8" | "double precision" => "Float",
         "bool" | "boolean" => "Boolean",
         "uuid" => "UUID",
-        "timestamptz" | "timestamp" | "timestamp with time zone"
+        "timestamptz"
+        | "timestamp"
+        | "timestamp with time zone"
         | "timestamp without time zone" => "Datetime",
         "date" => "Date",
         "json" | "jsonb" => "JSON",

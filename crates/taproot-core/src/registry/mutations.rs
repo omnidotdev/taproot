@@ -252,7 +252,10 @@ pub fn build_update_input(
     }
 
     // Patch field
-    input = input.field(InputValue::new("patch", TypeRef::named_nn(&patch_type_name)));
+    input = input.field(InputValue::new(
+        "patch",
+        TypeRef::named_nn(&patch_type_name),
+    ));
 
     input
 }
@@ -424,12 +427,7 @@ pub fn create_to_sql(
 
             let set_clauses: Vec<String> = update_columns
                 .iter()
-                .map(|col| {
-                    format!(
-                        "{ident} = EXCLUDED.{ident}",
-                        ident = quote_ident(col),
-                    )
-                })
+                .map(|col| format!("{ident} = EXCLUDED.{ident}", ident = quote_ident(col)))
                 .collect();
 
             format!(
@@ -868,9 +866,10 @@ mod tests {
     #[test]
     fn update_sql_generation() {
         let table = test_table();
-        let pk_columns = vec![
-            ("id".to_string(), serde_json::json!("00000000-0000-0000-0000-000000000001")),
-        ];
+        let pk_columns = vec![(
+            "id".to_string(),
+            serde_json::json!("00000000-0000-0000-0000-000000000001"),
+        )];
         let patch = serde_json::json!({
             "name": "Bob"
         });
@@ -909,9 +908,10 @@ mod tests {
     #[test]
     fn delete_sql_generation() {
         let table = test_table();
-        let pk_columns = vec![
-            ("id".to_string(), serde_json::json!("00000000-0000-0000-0000-000000000001")),
-        ];
+        let pk_columns = vec![(
+            "id".to_string(),
+            serde_json::json!("00000000-0000-0000-0000-000000000001"),
+        )];
 
         let (sql, params) = delete_to_sql(&pk_columns, &table, "public");
 
@@ -998,7 +998,8 @@ mod tests {
         let filter_sql = "\"email\" = $1";
         let filter_params = vec![serde_json::json!("alice@example.com")];
 
-        let (sql, params) = bulk_update_to_sql(&patch, filter_sql, &filter_params, &table, "public");
+        let (sql, params) =
+            bulk_update_to_sql(&patch, filter_sql, &filter_params, &table, "public");
 
         assert!(sql.contains("UPDATE"));
         assert!(sql.contains("SET"));
@@ -1028,10 +1029,7 @@ mod tests {
 
     #[test]
     fn renumber_placeholders_offsets_correctly() {
-        assert_eq!(
-            super::renumber_placeholders("$1 AND $2", 3),
-            "$3 AND $4"
-        );
+        assert_eq!(super::renumber_placeholders("$1 AND $2", 3), "$3 AND $4");
     }
 
     #[test]

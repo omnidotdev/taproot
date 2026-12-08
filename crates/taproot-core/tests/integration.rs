@@ -1,14 +1,14 @@
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use futures_util::StreamExt;
 use taproot_core::db::{Database, RlsContext, SqlxBackend};
 use taproot_core::planner::{
-    execute_batch_lookup, execute_plan, execute_plan_count, FilterExpr, OrderByExpr, OrderDirection,
-    PlanNode,
+    FilterExpr, OrderByExpr, OrderDirection, PlanNode, execute_batch_lookup, execute_plan,
+    execute_plan_count,
 };
 use taproot_core::registry::types::SchemaOptions;
 use taproot_core::subscription::{ChangeBroadcaster, ChangeNotification, ChangeOp};
-use futures_util::StreamExt;
 use taproot_core::{IntrospectOptions, Plugin, build_schema, introspect};
 
 /// Unique schema name per test run to avoid collisions.
@@ -114,10 +114,7 @@ async fn connect() -> Option<SqlxBackend> {
 }
 
 /// Build a GQL schema from the test database for reuse across tests.
-async fn build_test_schema(
-    db: &SqlxBackend,
-    schema_name: &str,
-) -> async_graphql::dynamic::Schema {
+async fn build_test_schema(db: &SqlxBackend, schema_name: &str) -> async_graphql::dynamic::Schema {
     let options = IntrospectOptions {
         schemas: vec![schema_name.to_string()],
         exclude_tables: Vec::new(),
@@ -158,7 +155,11 @@ async fn introspection_discovers_tables_and_constraints() {
     let introspected = &schemas[0];
 
     // Tables discovered
-    let table_names: Vec<&str> = introspected.tables.iter().map(|t| t.name.as_str()).collect();
+    let table_names: Vec<&str> = introspected
+        .tables
+        .iter()
+        .map(|t| t.name.as_str())
+        .collect();
     assert!(table_names.contains(&"users"), "users table not found");
     assert!(table_names.contains(&"posts"), "posts table not found");
 
@@ -291,7 +292,9 @@ async fn execute_list_query() {
 
     // Verify total count
     assert_eq!(
-        users_conn.get("totalCount").and_then(serde_json::Value::as_i64),
+        users_conn
+            .get("totalCount")
+            .and_then(serde_json::Value::as_i64),
         Some(2),
         "expected totalCount of 2"
     );
@@ -323,7 +326,9 @@ async fn execute_list_query_with_edges() {
     let gql_schema = build_test_schema(&db, &schema_name).await;
 
     let result = gql_schema
-        .execute("{ users { edges { node { name } cursor } pageInfo { hasNextPage hasPreviousPage } } }")
+        .execute(
+            "{ users { edges { node { name } cursor } pageInfo { hasNextPage hasPreviousPage } } }",
+        )
         .await;
 
     teardown_test_schema(&db, &schema_name).await;
@@ -354,7 +359,10 @@ async fn execute_list_query_with_edges() {
 
     // Page info
     let page_info = users_conn.get("pageInfo").expect("pageInfo missing");
-    assert_eq!(page_info.get("hasNextPage"), Some(&serde_json::json!(false)));
+    assert_eq!(
+        page_info.get("hasNextPage"),
+        Some(&serde_json::json!(false))
+    );
     assert_eq!(
         page_info.get("hasPreviousPage"),
         Some(&serde_json::json!(false))
@@ -407,7 +415,11 @@ async fn connection_backward_pagination() {
     let result = gql_schema
         .execute("{ users(orderBy: [ROW_ID_ASC], last: 1) { nodes { name } totalCount pageInfo { hasNextPage hasPreviousPage } } }")
         .await;
-    assert!(result.errors.is_empty(), "last-page errors: {:?}", result.errors);
+    assert!(
+        result.errors.is_empty(),
+        "last-page errors: {:?}",
+        result.errors
+    );
 
     let data = result.data.into_json().expect("serialize");
     let conn = &data["users"];
@@ -434,7 +446,11 @@ async fn connection_backward_pagination() {
 
     teardown_test_schema(&db, &schema_name).await;
 
-    assert!(before_result.errors.is_empty(), "before errors: {:?}", before_result.errors);
+    assert!(
+        before_result.errors.is_empty(),
+        "before errors: {:?}",
+        before_result.errors
+    );
     let before_data = before_result.data.into_json().expect("serialize");
     let before_nodes = before_data["users"]["nodes"].as_array().expect("nodes");
     assert_eq!(before_nodes.len(), 1, "expected 1 node before Bob");
@@ -476,9 +492,7 @@ async fn connection_query_with_pagination() {
     assert_eq!(page_info["hasPreviousPage"], false);
 
     // Second page: use the cursor from the first page
-    let end_cursor = page_info["endCursor"]
-        .as_str()
-        .expect("endCursor missing");
+    let end_cursor = page_info["endCursor"].as_str().expect("endCursor missing");
 
     let second_query = format!(
         r#"{{ users(first: 1, after: "{end_cursor}") {{ nodes {{ name }} totalCount pageInfo {{ hasNextPage hasPreviousPage }} }} }}"#
@@ -517,7 +531,8 @@ async fn filter_query() {
     let gql_schema = build_test_schema(&db, &schema_name).await;
 
     // Filter by name equality
-    let query = r#"{ users(filter: { name: { equalTo: "Alice" } }) { nodes { name email } totalCount } }"#;
+    let query =
+        r#"{ users(filter: { name: { equalTo: "Alice" } }) { nodes { name email } totalCount } }"#;
     let result = gql_schema.execute(query).await;
 
     teardown_test_schema(&db, &schema_name).await;
@@ -825,17 +840,12 @@ async fn belongs_to_relationship() {
     );
 
     let data = result.data.into_json().expect("failed to serialize result");
-    let nodes = data["posts"]["nodes"]
-        .as_array()
-        .expect("nodes missing");
+    let nodes = data["posts"]["nodes"].as_array().expect("nodes missing");
 
     // Each post should have its author resolved
     for node in nodes {
         let author = &node["author"];
-        assert!(
-            author.get("name").is_some(),
-            "expected author name on post"
-        );
+        assert!(author.get("name").is_some(), "expected author name on post");
     }
 
     // Verify specific relationships
@@ -863,8 +873,7 @@ async fn has_many_relationship() {
 
     let gql_schema = build_test_schema(&db, &schema_name).await;
 
-    let query =
-        r#"{ user(rowId: "00000000-0000-0000-0000-000000000001") { name postsByAuthorId { nodes { title } totalCount } } }"#;
+    let query = r#"{ user(rowId: "00000000-0000-0000-0000-000000000001") { name postsByAuthorId { nodes { title } totalCount } } }"#;
     let result = gql_schema.execute(query).await;
 
     teardown_test_schema(&db, &schema_name).await;
@@ -881,14 +890,9 @@ async fn has_many_relationship() {
     assert_eq!(user["name"], "Alice");
 
     let posts_conn = &user["postsByAuthorId"];
-    assert_eq!(
-        posts_conn["totalCount"], 1,
-        "expected Alice to have 1 post"
-    );
+    assert_eq!(posts_conn["totalCount"], 1, "expected Alice to have 1 post");
 
-    let post_nodes = posts_conn["nodes"]
-        .as_array()
-        .expect("nodes missing");
+    let post_nodes = posts_conn["nodes"].as_array().expect("nodes missing");
     assert_eq!(post_nodes.len(), 1);
     assert_eq!(post_nodes[0]["title"], "First Post");
 }
@@ -923,8 +927,14 @@ async fn plugin_filters_tables() {
     let db_arc: Arc<dyn Database> = Arc::new(db.clone());
 
     let plugins: Vec<Arc<dyn Plugin>> = vec![Arc::new(OmitPosts)];
-    let schema =
-        build_schema(&introspected, &db_arc, &SchemaOptions::default(), &plugins, None).unwrap();
+    let schema = build_schema(
+        &introspected,
+        &db_arc,
+        &SchemaOptions::default(),
+        &plugins,
+        None,
+    )
+    .unwrap();
     let sdl = schema.sdl();
 
     teardown_test_schema(&db, &schema_name).await;
@@ -979,7 +989,8 @@ async fn plan_scan_with_filter() {
         table: "users".into(),
         filter: Some(FilterExpr::Eq {
             column: "name".into(),
-            value: serde_json::json!("Alice"), cast: None,
+            value: serde_json::json!("Alice"),
+            cast: None,
         }),
         order_by: None,
         limit: None,
@@ -1121,7 +1132,8 @@ impl Plugin for OnlyAlicePlugin {
         {
             let alice_filter = FilterExpr::Eq {
                 column: "name".into(),
-                value: serde_json::json!("Alice"), cast: None,
+                value: serde_json::json!("Alice"),
+                cast: None,
             };
             *filter = Some(match filter.take() {
                 Some(existing) => FilterExpr::And(vec![existing, alice_filter]),
@@ -1179,7 +1191,8 @@ impl Plugin for OnlyAliceQueryPlugin {
         {
             let alice_filter = FilterExpr::Eq {
                 column: "name".into(),
-                value: serde_json::json!("Alice"), cast: None,
+                value: serde_json::json!("Alice"),
+                cast: None,
             };
             *filter = Some(match filter.take() {
                 Some(existing) => FilterExpr::And(vec![existing, alice_filter]),
@@ -1206,8 +1219,14 @@ async fn on_plan_hook_filters_real_graphql_queries() {
     let introspected = introspect(&db, &options).await.unwrap();
     let db_arc: Arc<dyn Database> = Arc::new(db.clone());
     let plugins: Vec<Arc<dyn Plugin>> = vec![Arc::new(OnlyAliceQueryPlugin)];
-    let gql_schema =
-        build_schema(&introspected, &db_arc, &SchemaOptions::default(), &plugins, None).unwrap();
+    let gql_schema = build_schema(
+        &introspected,
+        &db_arc,
+        &SchemaOptions::default(),
+        &plugins,
+        None,
+    )
+    .unwrap();
 
     // List query should return only Alice
     let list_result = gql_schema
@@ -1259,9 +1278,7 @@ async fn belongs_to_batched_via_dataloader() {
 
     assert!(result.errors.is_empty(), "errors: {:?}", result.errors);
     let data = result.data.into_json().expect("should serialize");
-    let nodes = data["posts"]["nodes"]
-        .as_array()
-        .expect("should be array");
+    let nodes = data["posts"]["nodes"].as_array().expect("should be array");
 
     // Both posts should have their authors resolved
     for node in nodes {
@@ -1272,16 +1289,10 @@ async fn belongs_to_batched_via_dataloader() {
         );
     }
 
-    let first_post = nodes
-        .iter()
-        .find(|n| n["title"] == "First Post")
-        .unwrap();
+    let first_post = nodes.iter().find(|n| n["title"] == "First Post").unwrap();
     assert_eq!(first_post["author"]["name"], "Alice");
 
-    let draft_post = nodes
-        .iter()
-        .find(|n| n["title"] == "Draft Post")
-        .unwrap();
+    let draft_post = nodes.iter().find(|n| n["title"] == "Draft Post").unwrap();
     assert_eq!(draft_post["author"]["name"], "Bob");
 
     teardown_test_schema(&db, &schema_name).await;
@@ -1308,7 +1319,8 @@ impl Plugin for PublishedOnlyPlugin {
 
         let published_filter = FilterExpr::Eq {
             column: "published".into(),
-            value: serde_json::json!(true), cast: None,
+            value: serde_json::json!(true),
+            cast: None,
         };
         *filter_slot = Some(match filter_slot.take() {
             Some(existing) => FilterExpr::And(vec![existing, published_filter]),
@@ -1393,11 +1405,10 @@ async fn federation_sdl_contains_key_directives() {
         ..Default::default()
     };
 
-    let gql_schema =
-        build_schema(&introspected, &db_arc, &options, &[], None).expect("schema build should succeed");
+    let gql_schema = build_schema(&introspected, &db_arc, &options, &[], None)
+        .expect("schema build should succeed");
 
-    let sdl = gql_schema
-        .sdl_with_options(async_graphql::SDLExportOptions::new().federation());
+    let sdl = gql_schema.sdl_with_options(async_graphql::SDLExportOptions::new().federation());
 
     teardown_test_schema(&db, &schema_name).await;
 
@@ -1431,8 +1442,8 @@ async fn federation_entities_resolves_by_key() {
         ..Default::default()
     };
 
-    let gql_schema =
-        build_schema(&introspected, &db_arc, &options, &[], None).expect("schema build should succeed");
+    let gql_schema = build_schema(&introspected, &db_arc, &options, &[], None)
+        .expect("schema build should succeed");
 
     // Resolve Alice by her entity key
     let query = r#"
@@ -1488,8 +1499,8 @@ async fn federation_entities_resolves_multiple() {
         ..Default::default()
     };
 
-    let gql_schema =
-        build_schema(&introspected, &db_arc, &options, &[], None).expect("schema build should succeed");
+    let gql_schema = build_schema(&introspected, &db_arc, &options, &[], None)
+        .expect("schema build should succeed");
 
     // Resolve both Alice and Bob in a single _entities call
     let query = r#"
@@ -1549,18 +1560,14 @@ async fn has_many_via_lateral_join() {
     // Alice should have 1 post
     let alice = &edges[0]["node"];
     assert_eq!(alice["name"], "Alice");
-    let alice_posts = alice["postsByAuthorId"]["edges"]
-        .as_array()
-        .expect("array");
+    let alice_posts = alice["postsByAuthorId"]["edges"].as_array().expect("array");
     assert_eq!(alice_posts.len(), 1);
     assert_eq!(alice_posts[0]["node"]["title"], "First Post");
 
     // Bob should have 1 post
     let bob = &edges[1]["node"];
     assert_eq!(bob["name"], "Bob");
-    let bob_posts = bob["postsByAuthorId"]["edges"]
-        .as_array()
-        .expect("array");
+    let bob_posts = bob["postsByAuthorId"]["edges"].as_array().expect("array");
     assert_eq!(bob_posts.len(), 1);
     assert_eq!(bob_posts[0]["node"]["title"], "Draft Post");
 
@@ -1757,11 +1764,7 @@ async fn deep_nested_has_many_via_lateral_join() {
     let draft_comments = bob_posts[0]["node"]["comments"]["edges"]
         .as_array()
         .expect("array");
-    assert_eq!(
-        draft_comments.len(),
-        1,
-        "Draft Post should have 1 comment"
-    );
+    assert_eq!(draft_comments.len(), 1, "Draft Post should have 1 comment");
     assert_eq!(draft_comments[0]["node"]["body"], "Nice draft");
 
     teardown_test_schema(&db, &schema_name).await;
@@ -1809,8 +1812,8 @@ async fn rls_filters_rows_by_context() {
     .expect("introspection");
 
     let db_arc: Arc<dyn Database> = Arc::new(db.clone());
-    let gql_schema =
-        build_schema(&introspected, &db_arc, &SchemaOptions::default(), &[], None).expect("schema build");
+    let gql_schema = build_schema(&introspected, &db_arc, &SchemaOptions::default(), &[], None)
+        .expect("schema build");
 
     // Query as Alice — should only see Alice's row
     let rls_ctx = RlsContext {
@@ -1819,9 +1822,8 @@ async fn rls_filters_rows_by_context() {
         claims_setting: "request.jwt.claims".into(),
     };
 
-    let request =
-        async_graphql::Request::new(r"{ users(first: 10) { edges { node { name } } } }")
-            .data(rls_ctx);
+    let request = async_graphql::Request::new(r"{ users(first: 10) { edges { node { name } } } }")
+        .data(rls_ctx);
 
     let result = gql_schema.execute(request).await;
     assert!(result.errors.is_empty(), "errors: {:?}", result.errors);
@@ -1858,11 +1860,7 @@ async fn rls_filters_rows_by_context() {
 
     let data_bob = result_bob.data.into_json().expect("serialize");
     let edges_bob = data_bob["users"]["edges"].as_array().expect("array");
-    assert_eq!(
-        edges_bob.len(),
-        1,
-        "RLS should filter to one user for Bob"
-    );
+    assert_eq!(edges_bob.len(), 1, "RLS should filter to one user for Bob");
     assert_eq!(edges_bob[0]["node"]["name"], "Bob");
 
     // Cleanup: drop the role
@@ -1948,8 +1946,7 @@ async fn subscription_receives_change_notification() {
         .expect("schema build");
 
     // Start a subscription stream
-    let mut stream =
-        gql_schema.execute_stream("subscription { onUserChanged { name email } }");
+    let mut stream = gql_schema.execute_stream("subscription { onUserChanged { name email } }");
 
     // Send the notification from a spawned task after a short delay,
     // giving the stream poll time to register the broadcast receiver
@@ -2002,8 +1999,8 @@ async fn query_depth_limit_enforced() {
         ..Default::default()
     };
 
-    let gql_schema = build_schema(&introspected, &db_arc, &options, &[], None)
-        .expect("schema build");
+    let gql_schema =
+        build_schema(&introspected, &db_arc, &options, &[], None).expect("schema build");
 
     // This query is 5 levels deep -- should be rejected
     let result = gql_schema
@@ -2089,14 +2086,8 @@ async fn build_composite_test_schema(
         .await
         .expect("introspection failed");
 
-    build_schema(
-        &introspected,
-        &db_arc,
-        &SchemaOptions::default(),
-        &[],
-        None,
-    )
-    .expect("schema build failed")
+    build_schema(&introspected, &db_arc, &SchemaOptions::default(), &[], None)
+        .expect("schema build failed")
 }
 
 #[tokio::test]
@@ -2135,8 +2126,14 @@ async fn composite_pk_create_mutation() {
 
     let data = result.data.into_json().expect("failed to serialize result");
     let payload = &data["createUserRole"];
-    assert_eq!(payload["userRole"]["userId"], "00000000-0000-0000-0000-000000000002");
-    assert_eq!(payload["userRole"]["roleId"], "a0000000-0000-0000-0000-000000000002");
+    assert_eq!(
+        payload["userRole"]["userId"],
+        "00000000-0000-0000-0000-000000000002"
+    );
+    assert_eq!(
+        payload["userRole"]["roleId"],
+        "a0000000-0000-0000-0000-000000000002"
+    );
 }
 
 #[tokio::test]
@@ -2179,8 +2176,14 @@ async fn composite_pk_update_mutation() {
 
     let data = result.data.into_json().expect("failed to serialize result");
     let payload = &data["updateUserRole"];
-    assert_eq!(payload["userRole"]["userId"], "00000000-0000-0000-0000-000000000001");
-    assert_eq!(payload["userRole"]["roleId"], "a0000000-0000-0000-0000-000000000001");
+    assert_eq!(
+        payload["userRole"]["userId"],
+        "00000000-0000-0000-0000-000000000001"
+    );
+    assert_eq!(
+        payload["userRole"]["roleId"],
+        "a0000000-0000-0000-0000-000000000001"
+    );
 }
 
 #[tokio::test]
@@ -2218,7 +2221,10 @@ async fn composite_pk_delete_mutation() {
     );
 
     let data = result.data.into_json().expect("failed to serialize result");
-    assert!(!data["deleteUserRole"]["userRole"].is_null(), "deleted row should be returned");
+    assert!(
+        !data["deleteUserRole"]["userRole"].is_null(),
+        "deleted row should be returned"
+    );
 }
 
 #[tokio::test]
@@ -2321,7 +2327,10 @@ async fn aggregates_on_connection() {
 
     // Sum: 10.5 + 20.0 + 30.5 = 61.0; 2 + 5 + 3 = 10
     let sum_amount: f64 = agg["sum"]["amount"].as_f64().expect("sum.amount");
-    assert!((sum_amount - 61.0).abs() < 0.01, "sum.amount = {sum_amount}");
+    assert!(
+        (sum_amount - 61.0).abs() < 0.01,
+        "sum.amount = {sum_amount}"
+    );
     let sum_qty: f64 = agg["sum"]["quantity"].as_f64().expect("sum.quantity");
     assert!((sum_qty - 10.0).abs() < 0.01, "sum.quantity = {sum_qty}");
 
@@ -2334,12 +2343,18 @@ async fn aggregates_on_connection() {
 
     // Min
     let min_amount: f64 = agg["min"]["amount"].as_f64().expect("min.amount");
-    assert!((min_amount - 10.5).abs() < 0.01, "min.amount = {min_amount}");
+    assert!(
+        (min_amount - 10.5).abs() < 0.01,
+        "min.amount = {min_amount}"
+    );
     assert_eq!(agg["min"]["label"], "alpha");
 
     // Max
     let max_amount: f64 = agg["max"]["amount"].as_f64().expect("max.amount");
-    assert!((max_amount - 30.5).abs() < 0.01, "max.amount = {max_amount}");
+    assert!(
+        (max_amount - 30.5).abs() < 0.01,
+        "max.amount = {max_amount}"
+    );
     assert_eq!(agg["max"]["label"], "gamma");
 }
 
@@ -2456,7 +2471,9 @@ async fn bulk_create_mutation() {
     let payload = &data["createUsers"];
     assert_eq!(payload["affectedRows"], 2);
 
-    let users = payload["users"].as_array().expect("users should be an array");
+    let users = payload["users"]
+        .as_array()
+        .expect("users should be an array");
     assert_eq!(users.len(), 2);
     assert_eq!(users[0]["name"], "Charlie");
     assert_eq!(users[0]["email"], "charlie@example.com");
@@ -2489,7 +2506,11 @@ async fn bulk_update_mutation() {
         }
     "#;
     let setup_result = gql_schema.execute(setup).await;
-    assert!(setup_result.errors.is_empty(), "setup errors: {:?}", setup_result.errors);
+    assert!(
+        setup_result.errors.is_empty(),
+        "setup errors: {:?}",
+        setup_result.errors
+    );
 
     let mutation = r#"
         mutation {
@@ -2520,7 +2541,9 @@ async fn bulk_update_mutation() {
     let payload = &data["updateUsers"];
     assert_eq!(payload["affectedRows"], 1);
 
-    let users = payload["users"].as_array().expect("users should be an array");
+    let users = payload["users"]
+        .as_array()
+        .expect("users should be an array");
     assert_eq!(users.len(), 1);
     assert_eq!(users[0]["name"], "Charlie");
     assert_eq!(users[0]["role"], "editor");
@@ -2565,7 +2588,9 @@ async fn bulk_delete_mutation() {
     let payload = &data["deleteComments"];
     assert_eq!(payload["affectedRows"], 1);
 
-    let comments = payload["comments"].as_array().expect("comments should be an array");
+    let comments = payload["comments"]
+        .as_array()
+        .expect("comments should be an array");
     assert_eq!(comments.len(), 1);
     assert_eq!(comments[0]["body"], "Great post!");
 }
@@ -2886,9 +2911,7 @@ async fn setof_scalar_function_as_root_query() {
     );
 
     let data = result.data.into_json().expect("failed to serialize result");
-    let names = data["allUserNames"]
-        .as_array()
-        .expect("should be an array");
+    let names = data["allUserNames"].as_array().expect("should be an array");
     assert_eq!(names.len(), 2);
     assert_eq!(names[0], "Alice");
     assert_eq!(names[1], "Bob");
@@ -3476,17 +3499,18 @@ async fn nested_mutation_respects_omit_create_on_related_table() {
     "#;
 
     let result = gql_schema.execute(query).await;
-    assert!(result.errors.is_empty(), "introspection errors: {:?}", result.errors);
+    assert!(
+        result.errors.is_empty(),
+        "introspection errors: {:?}",
+        result.errors
+    );
 
     let data = result.data.into_json().expect("failed to serialize");
     let fields = data["__type"]["inputFields"]
         .as_array()
         .expect("inputFields should be an array");
 
-    let field_names: Vec<&str> = fields
-        .iter()
-        .filter_map(|f| f["name"].as_str())
-        .collect();
+    let field_names: Vec<&str> = fields.iter().filter_map(|f| f["name"].as_str()).collect();
 
     assert!(
         field_names.contains(&"connect"),
@@ -3583,18 +3607,30 @@ async fn plugin_adds_custom_sql_backed_query_field() {
         schema: schema_name.clone(),
     })];
 
-    let gql_schema =
-        build_schema(&introspected, &db_arc, &SchemaOptions::default(), &plugins, None)
-            .expect("schema build");
+    let gql_schema = build_schema(
+        &introspected,
+        &db_arc,
+        &SchemaOptions::default(),
+        &plugins,
+        None,
+    )
+    .expect("schema build");
 
     // The custom field shows up in the schema and resolves via SQL
-    assert!(gql_schema.sdl().contains("userCount"), "userCount missing from SDL");
+    assert!(
+        gql_schema.sdl().contains("userCount"),
+        "userCount missing from SDL"
+    );
 
     let result = gql_schema.execute("{ userCount }").await;
 
     teardown_test_schema(&db, &schema_name).await;
 
-    assert!(result.errors.is_empty(), "userCount errors: {:?}", result.errors);
+    assert!(
+        result.errors.is_empty(),
+        "userCount errors: {:?}",
+        result.errors
+    );
     let data = result.data.into_json().expect("serialize");
     assert_eq!(data["userCount"], 2);
 }
@@ -3617,7 +3653,11 @@ async fn relay_query_nested_root() {
 
     teardown_test_schema(&db, &schema_name).await;
 
-    assert!(result.errors.is_empty(), "nested query errors: {:?}", result.errors);
+    assert!(
+        result.errors.is_empty(),
+        "nested query errors: {:?}",
+        result.errors
+    );
     let data = result.data.into_json().expect("serialize");
     assert_eq!(data["query"]["users"]["totalCount"], 2);
 }
@@ -3636,7 +3676,11 @@ async fn condition_flat_equality() {
     let result = gql_schema.execute(query).await;
     teardown_test_schema(&db, &schema_name).await;
 
-    assert!(result.errors.is_empty(), "condition errors: {:?}", result.errors);
+    assert!(
+        result.errors.is_empty(),
+        "condition errors: {:?}",
+        result.errors
+    );
     let data = result.data.into_json().expect("serialize");
     assert_eq!(data["users"]["totalCount"], 1);
     assert_eq!(data["users"]["nodes"][0]["name"], "Alice");
@@ -3654,20 +3698,39 @@ async fn filter_rich_operators_and_combinators() {
     // `or` combinator over two equality filters
     let or_query = r#"{ users(filter: { or: [{ name: { equalTo: "Alice" } }, { name: { equalTo: "Bob" } }] }) { totalCount } }"#;
     let or_result = gql_schema.execute(or_query).await;
-    assert!(or_result.errors.is_empty(), "or errors: {:?}", or_result.errors);
-    assert_eq!(or_result.data.into_json().unwrap()["users"]["totalCount"], 2);
+    assert!(
+        or_result.errors.is_empty(),
+        "or errors: {:?}",
+        or_result.errors
+    );
+    assert_eq!(
+        or_result.data.into_json().unwrap()["users"]["totalCount"],
+        2
+    );
 
     // case-insensitive substring match
-    let ci_query = r#"{ users(filter: { email: { includesInsensitive: "EXAMPLE" } }) { totalCount } }"#;
+    let ci_query =
+        r#"{ users(filter: { email: { includesInsensitive: "EXAMPLE" } }) { totalCount } }"#;
     let ci_result = gql_schema.execute(ci_query).await;
-    assert!(ci_result.errors.is_empty(), "ci errors: {:?}", ci_result.errors);
-    assert_eq!(ci_result.data.into_json().unwrap()["users"]["totalCount"], 2);
+    assert!(
+        ci_result.errors.is_empty(),
+        "ci errors: {:?}",
+        ci_result.errors
+    );
+    assert_eq!(
+        ci_result.data.into_json().unwrap()["users"]["totalCount"],
+        2
+    );
 
     // not combinator excludes Alice
     let not_query = r#"{ users(filter: { not: { name: { equalTo: "Alice" } } }) { nodes { name } totalCount } }"#;
     let not_result = gql_schema.execute(not_query).await;
     teardown_test_schema(&db, &schema_name).await;
-    assert!(not_result.errors.is_empty(), "not errors: {:?}", not_result.errors);
+    assert!(
+        not_result.errors.is_empty(),
+        "not errors: {:?}",
+        not_result.errors
+    );
     let not_data = not_result.data.into_json().unwrap();
     assert_eq!(not_data["users"]["totalCount"], 1);
     assert_eq!(not_data["users"]["nodes"][0]["name"], "Bob");
@@ -3696,7 +3759,10 @@ async fn array_column_filter() {
     let gql_schema = build_test_schema(&db, &schema_name).await;
 
     // ListFilter type exists for the array column's element scalar
-    assert!(gql_schema.sdl().contains("StringListFilter"), "StringListFilter missing from SDL");
+    assert!(
+        gql_schema.sdl().contains("StringListFilter"),
+        "StringListFilter missing from SDL"
+    );
 
     // anyEqualTo: items whose tags contain 'blue' -> a and c
     let q = r#"{ items(filter: { tags: { anyEqualTo: "blue" } }) { totalCount nodes { name } } }"#;
@@ -3704,11 +3770,26 @@ async fn array_column_filter() {
 
     teardown_test_schema(&db, &schema_name).await;
 
-    assert!(result.errors.is_empty(), "array filter errors: {:?}", result.errors);
+    assert!(
+        result.errors.is_empty(),
+        "array filter errors: {:?}",
+        result.errors
+    );
     let data = result.data.into_json().expect("serialize");
-    assert_eq!(data["items"]["totalCount"], 2, "expected 2 items tagged blue");
-    let names: Vec<&str> = data["items"]["nodes"].as_array().unwrap().iter().map(|n| n["name"].as_str().unwrap()).collect();
-    assert!(names.contains(&"a") && names.contains(&"c"), "got {names:?}");
+    assert_eq!(
+        data["items"]["totalCount"], 2,
+        "expected 2 items tagged blue"
+    );
+    let names: Vec<&str> = data["items"]["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["name"].as_str().unwrap())
+        .collect();
+    assert!(
+        names.contains(&"a") && names.contains(&"c"),
+        "got {names:?}"
+    );
 }
 
 #[tokio::test]
@@ -3724,24 +3805,22 @@ async fn global_object_identification_node_refetch() {
 
     // SDL exposes the Relay Node interface, implementations, and the root field
     let sdl = gql_schema.sdl();
-    assert!(sdl.contains("interface Node"), "Node interface missing from SDL");
+    assert!(
+        sdl.contains("interface Node"),
+        "Node interface missing from SDL"
+    );
     assert!(
         sdl.contains("implements Node"),
         "no type implements Node in SDL"
     );
-    assert!(
-        sdl.contains("id: ID!"),
-        "id field missing from SDL"
-    );
+    assert!(sdl.contains("id: ID!"), "id field missing from SDL");
     assert!(
         sdl.contains("node(id: ID!): Node"),
         "node() root field missing from SDL"
     );
 
     // Pull a global id out of a list query
-    let listed = gql_schema
-        .execute("{ users { nodes { id name } } }")
-        .await;
+    let listed = gql_schema.execute("{ users { nodes { id name } } }").await;
     assert!(listed.errors.is_empty(), "list errors: {:?}", listed.errors);
     let data = listed.data.into_json().expect("serialize");
     let nodes = data["users"]["nodes"].as_array().expect("nodes array");
@@ -3753,7 +3832,8 @@ async fn global_object_identification_node_refetch() {
     assert!(!node_id.is_empty(), "id should not be empty");
 
     // Refetch the same row by its global id through the Node interface
-    let query = format!("{{ node(id: \"{node_id}\") {{ __typename ... on User {{ name email }} }} }}");
+    let query =
+        format!("{{ node(id: \"{node_id}\") {{ __typename ... on User {{ name email }} }} }}");
     let refetched = gql_schema.execute(&query).await;
 
     teardown_test_schema(&db, &schema_name).await;
@@ -3806,7 +3886,10 @@ async fn node_refetch_malformed_and_unknown() {
         unknown.errors
     );
     let udata = unknown.data.into_json().expect("serialize");
-    assert!(udata["node"].is_null(), "unknown type should resolve to null");
+    assert!(
+        udata["node"].is_null(),
+        "unknown type should resolve to null"
+    );
 }
 
 #[tokio::test]
@@ -3838,7 +3921,11 @@ async fn mutation_payload_exposes_query_root() {
 
     teardown_test_schema(&db, &schema_name).await;
 
-    assert!(result.errors.is_empty(), "payload query errors: {:?}", result.errors);
+    assert!(
+        result.errors.is_empty(),
+        "payload query errors: {:?}",
+        result.errors
+    );
     let data = result.data.into_json().expect("serialize");
     assert_eq!(data["createUser"]["user"]["name"], "Zoe");
     // 2 seeded users + Zoe
@@ -3864,10 +3951,7 @@ async fn query_type_is_a_node() {
     // The Query's own id round-trips through node()
     let got = gql_schema.execute("{ id }").await;
     assert!(got.errors.is_empty(), "query id errors: {:?}", got.errors);
-    let id = got
-        .data
-        .into_json()
-        .expect("serialize")["id"]
+    let id = got.data.into_json().expect("serialize")["id"]
         .as_str()
         .expect("id")
         .to_string();
@@ -3878,7 +3962,11 @@ async fn query_type_is_a_node() {
 
     teardown_test_schema(&db, &schema_name).await;
 
-    assert!(back.errors.is_empty(), "node() on query id errors: {:?}", back.errors);
+    assert!(
+        back.errors.is_empty(),
+        "node() on query id errors: {:?}",
+        back.errors
+    );
     assert_eq!(
         back.data.into_json().expect("serialize")["node"]["__typename"],
         "Query"
@@ -3895,11 +3983,9 @@ async fn overloaded_functions_do_not_panic_build() {
     db.query_raw(&format!("create schema \"{schema}\""))
         .await
         .expect("create schema");
-    db.query_raw(&format!(
-        "create table \"{schema}\".t (id int primary key)"
-    ))
-    .await
-    .expect("create table");
+    db.query_raw(&format!("create table \"{schema}\".t (id int primary key)"))
+        .await
+        .expect("create table");
     // Two overloads of the same name, as extensions like pgcrypto create
     db.query_raw(&format!(
         "create function \"{schema}\".dup(a int) returns int language sql immutable as 'select a'"
@@ -3952,14 +4038,22 @@ async fn connection_respects_field_selection() {
     let r = gql_schema.execute("{ users { nodes { name } } }").await;
     assert!(r.errors.is_empty(), "nodes errors: {:?}", r.errors);
     assert_eq!(
-        r.data.into_json().unwrap()["users"]["nodes"].as_array().unwrap().len(),
+        r.data.into_json().unwrap()["users"]["nodes"]
+            .as_array()
+            .unwrap()
+            .len(),
         2
     );
 
     // aggregates only
-    let r = gql_schema.execute("{ users { aggregates { count } } }").await;
+    let r = gql_schema
+        .execute("{ users { aggregates { count } } }")
+        .await;
     assert!(r.errors.is_empty(), "aggregates errors: {:?}", r.errors);
-    assert_eq!(r.data.into_json().unwrap()["users"]["aggregates"]["count"], 2);
+    assert_eq!(
+        r.data.into_json().unwrap()["users"]["aggregates"]["count"],
+        2
+    );
 
     // all three together still work
     let r = gql_schema
@@ -3989,7 +4083,10 @@ async fn mutation_variants_by_id_and_unique() {
         .await;
     assert!(listed.errors.is_empty(), "list errors: {:?}", listed.errors);
     let data = listed.data.into_json().expect("serialize");
-    let alice_id = data["users"]["nodes"][0]["id"].as_str().expect("id").to_string();
+    let alice_id = data["users"]["nodes"][0]["id"]
+        .as_str()
+        .expect("id")
+        .to_string();
 
     // updateUserById (by global id)
     let m = format!(
@@ -3997,27 +4094,39 @@ async fn mutation_variants_by_id_and_unique() {
     );
     let r = gql_schema.execute(&m).await;
     assert!(r.errors.is_empty(), "updateById errors: {:?}", r.errors);
-    assert_eq!(r.data.into_json().unwrap()["updateUserById"]["user"]["name"], "Alice II");
+    assert_eq!(
+        r.data.into_json().unwrap()["updateUserById"]["user"]["name"],
+        "Alice II"
+    );
 
     // updateUserByEmail (by unique constraint)
     let r = gql_schema
         .execute(r#"mutation { updateUserByEmail(input: { email: "bob@example.com", patch: { name: "Bob II" } }) { user { name } } }"#)
         .await;
     assert!(r.errors.is_empty(), "updateByEmail errors: {:?}", r.errors);
-    assert_eq!(r.data.into_json().unwrap()["updateUserByEmail"]["user"]["name"], "Bob II");
+    assert_eq!(
+        r.data.into_json().unwrap()["updateUserByEmail"]["user"]["name"],
+        "Bob II"
+    );
 
     // Create a dependency-free user, then delete it by global id and confirm
     // the payload echoes back `deletedUserId`
     let created = gql_schema
         .execute(r#"mutation { createUser(input: { user: { name: "Temp", email: "temp@example.com" } }) { user { id } } }"#)
         .await;
-    assert!(created.errors.is_empty(), "create errors: {:?}", created.errors);
+    assert!(
+        created.errors.is_empty(),
+        "create errors: {:?}",
+        created.errors
+    );
     let temp_id = created.data.into_json().unwrap()["createUser"]["user"]["id"]
         .as_str()
         .expect("id")
         .to_string();
 
-    let m = format!("mutation {{ deleteUserById(input: {{ id: \"{temp_id}\" }}) {{ deletedUserId user {{ name }} }} }}");
+    let m = format!(
+        "mutation {{ deleteUserById(input: {{ id: \"{temp_id}\" }}) {{ deletedUserId user {{ name }} }} }}"
+    );
     let r = gql_schema.execute(&m).await;
     teardown_test_schema(&db, &schema_name).await;
     assert!(r.errors.is_empty(), "deleteById errors: {:?}", r.errors);

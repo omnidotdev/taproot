@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use async_graphql::dataloader::{DataLoader, Loader};
 
 use crate::db::{Database, RlsContext};
-use crate::planner::{execute_batch_lookup, PlanNode};
+use crate::planner::{PlanNode, execute_batch_lookup};
 
 /// Key identifying a specific belongs-to relationship loader
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
@@ -184,7 +184,11 @@ mod tests {
 
         #[async_trait]
         impl Database for CountingBackend {
-            async fn query(&self, _sql: &str, _params: &[serde_json::Value]) -> DbResult<Vec<JsonRow>> {
+            async fn query(
+                &self,
+                _sql: &str,
+                _params: &[serde_json::Value],
+            ) -> DbResult<Vec<JsonRow>> {
                 self.count.fetch_add(1, Ordering::SeqCst);
                 Ok(self.rows.clone())
             }
@@ -207,8 +211,7 @@ mod tests {
             rows,
         });
 
-        let loader =
-            BelongsToLoader::new(db, "public".into(), "users".into(), "id".into(), None);
+        let loader = BelongsToLoader::new(db, "public".into(), "users".into(), "id".into(), None);
 
         let keys = vec!["k1".to_string(), "k2".to_string(), "k3".to_string()];
         let result = loader.load(&keys).await.expect("load");

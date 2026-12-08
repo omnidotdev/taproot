@@ -95,7 +95,10 @@ mod tests {
 
     #[test]
     fn rejects_non_base64() {
-        assert_eq!(decode_node_id("not valid base64!!"), Err(NodeIdError::Malformed));
+        assert_eq!(
+            decode_node_id("not valid base64!!"),
+            Err(NodeIdError::Malformed)
+        );
     }
 
     #[test]
