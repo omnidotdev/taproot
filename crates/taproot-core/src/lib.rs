@@ -8,10 +8,10 @@ pub mod registry;
 pub mod subscription;
 
 pub use embed::{TaprootSubgraph, TaprootSubgraphOptions};
-pub use introspect::{introspect, IntrospectOptions, IntrospectedSchema};
+pub use introspect::{IntrospectOptions, IntrospectedSchema, introspect};
 pub use planner::{
-    compile_filter, compile_plan, compile_plan_count, execute_batch_lookup, execute_plan,
-    execute_plan_count, FilterExpr, MutationKind, OrderByExpr, OrderDirection, PlanNode,
+    FilterExpr, MutationKind, OrderByExpr, OrderDirection, PlanNode, compile_filter, compile_plan,
+    compile_plan_count, execute_batch_lookup, execute_plan, execute_plan_count,
 };
 pub use plugin::{Plugin, SmartCommentsPlugin};
-pub use registry::{build_schema, SchemaOptions};
+pub use registry::{SchemaOptions, build_schema};

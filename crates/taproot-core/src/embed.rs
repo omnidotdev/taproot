@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use crate::db::Database;
 use crate::error::Result;
-use crate::introspect::{introspect, IntrospectOptions};
+use crate::introspect::{IntrospectOptions, introspect};
 use crate::plugin::Plugin;
 use crate::registry::build_schema;
 use crate::registry::types::SchemaOptions;

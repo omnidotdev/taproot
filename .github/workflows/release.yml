@@ -33,7 +33,10 @@ jobs:
         id: changesets
         uses: changesets/action@v1.4.9
         with:
-          version: bun run version && cargo update --workspace && git add Cargo.toml Cargo.lock
+          # changesets/action runs this without a shell, so an `&&` chain here
+          # only passes the rest as arguments to the first command; the
+          # Cargo.lock refresh lives in the package.json `version` script
+          version: bun run version
           publish: |
             echo "Publishing taproot@$(jq -r '.version' package.json)"
           title: "chore(release): version packages"

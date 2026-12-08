@@ -67,7 +67,8 @@ mod tests {
             table: "users".into(),
             filter: Some(FilterExpr::Eq {
                 column: "active".into(),
-                value: serde_json::json!(true), cast: None,
+                value: serde_json::json!(true),
+                cast: None,
             }),
             order_by: None,
             limit: None,
@@ -79,8 +80,14 @@ mod tests {
         plugin.on_plan(&mut plan);
 
         let (sql, params) = compile_plan(&plan);
-        assert!(sql.contains("\"active\" = $1"), "should keep original filter: {sql}");
-        assert!(sql.contains("current_setting"), "should add tenant filter: {sql}");
+        assert!(
+            sql.contains("\"active\" = $1"),
+            "should keep original filter: {sql}"
+        );
+        assert!(
+            sql.contains("current_setting"),
+            "should add tenant filter: {sql}"
+        );
         assert_eq!(params.len(), 1);
     }
 

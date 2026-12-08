@@ -25,11 +25,7 @@ pub async fn execute_plan(
     // Unwrap `row_to_json` wrappers produced by `SELECT row_to_json(t.*)`
     Ok(rows
         .into_iter()
-        .map(|row| {
-            row.get("row_to_json")
-                .cloned()
-                .unwrap_or(row)
-        })
+        .map(|row| row.get("row_to_json").cloned().unwrap_or(row))
         .collect())
 }
 

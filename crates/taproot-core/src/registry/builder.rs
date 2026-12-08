@@ -9,8 +9,13 @@ use async_graphql::dynamic::{
 
 use crate::db::{Database, RlsContext};
 use crate::error::{Error, Result};
-use crate::introspect::{ColumnInfo, FunctionInfo, IntrospectedSchema, TableInfo, UniqueConstraint};
-use crate::planner::{condition_to_filter, execute_plan, execute_plan_count, filter_to_filter, order_to_exprs, FilterExpr, PlanNode};
+use crate::introspect::{
+    ColumnInfo, FunctionInfo, IntrospectedSchema, TableInfo, UniqueConstraint,
+};
+use crate::planner::{
+    FilterExpr, PlanNode, condition_to_filter, execute_plan, execute_plan_count, filter_to_filter,
+    order_to_exprs,
+};
 use crate::plugin::Plugin;
 use crate::subscription::ChangeBroadcaster;
 
@@ -34,10 +39,7 @@ struct NodeFetchInfo {
 }
 
 /// Apply all plugin `on_plan` hooks to a plan node
-fn apply_on_plan_hooks(
-    ctx: &async_graphql::dynamic::ResolverContext<'_>,
-    plan: &mut PlanNode,
-) {
+fn apply_on_plan_hooks(ctx: &async_graphql::dynamic::ResolverContext<'_>, plan: &mut PlanNode) {
     if let Ok(store) = ctx.data::<PluginStore>() {
         apply_hooks_recursive(plan, &store.0);
     }
@@ -123,9 +125,9 @@ pub fn build_schema(
 
     // Run plugin filter_table hooks
     for schema in &mut schemas {
-        schema.tables.retain(|table| {
-            plugins.iter().all(|p| p.filter_table(table))
-        });
+        schema
+            .tables
+            .retain(|table| plugins.iter().all(|p| p.filter_table(table)));
     }
 
     // Store plugins for resolver-time access (on_plan hooks)
@@ -177,7 +179,15 @@ pub fn build_schema(
     }
 
     // Register all custom scalars upfront (condition types reference them)
-    for scalar_name in &["UUID", "Datetime", "Date", "JSON", "BigInt", "BigDecimal", "Cursor"] {
+    for scalar_name in &[
+        "UUID",
+        "Datetime",
+        "Date",
+        "JSON",
+        "BigInt",
+        "BigDecimal",
+        "Cursor",
+    ] {
         schema_builder = schema_builder.register(Scalar::new(*scalar_name));
     }
 
@@ -282,25 +292,24 @@ pub fn build_schema(
 
             // Register connection and edge types (with aggregates field)
             let agg_type_name = format!("{type_name}Aggregates");
-            let connection_type = connection::build_connection_type(&type_name)
-                .field(Field::new(
-                    "aggregates",
-                    TypeRef::named_nn(&agg_type_name),
-                    |ctx| {
-                        FieldFuture::new(async move {
-                            let parent = ctx.parent_value.try_to_value()?;
-                            if let async_graphql::Value::Object(map) = parent
-                                && let Some(v) = map.get("aggregates")
-                            {
-                                return Ok(Some(FieldValue::value(v.clone())));
-                            }
+            let connection_type = connection::build_connection_type(&type_name).field(Field::new(
+                "aggregates",
+                TypeRef::named_nn(&agg_type_name),
+                |ctx| {
+                    FieldFuture::new(async move {
+                        let parent = ctx.parent_value.try_to_value()?;
+                        if let async_graphql::Value::Object(map) = parent
+                            && let Some(v) = map.get("aggregates")
+                        {
+                            return Ok(Some(FieldValue::value(v.clone())));
+                        }
 
-                            Ok(Some(FieldValue::value(async_graphql::Value::Object(
-                                async_graphql::indexmap::IndexMap::default(),
-                            ))))
-                        })
-                    },
-                ));
+                        Ok(Some(FieldValue::value(async_graphql::Value::Object(
+                            async_graphql::indexmap::IndexMap::default(),
+                        ))))
+                    })
+                },
+            ));
             schema_builder = schema_builder.register(connection_type);
 
             let edge_type = connection::build_edge_type(&type_name);
@@ -315,8 +324,7 @@ pub fn build_schema(
                     .collect();
 
                 if pk_cols.len() == pk.columns.len() {
-                    let field =
-                        build_singular_query(table, &type_name, &pk_cols, &enum_names, db);
+                    let field = build_singular_query(table, &type_name, &pk_cols, &enum_names, db);
                     query = query.field(field);
                 }
             }
@@ -338,9 +346,9 @@ pub fn build_schema(
 
             // List query (returns connection) — pass all tables so the
             // recursive lateral builder can discover grandchild relationships
-            let all_tables_owned: Vec<TableInfo> = all_tables.iter().map(|t| (*t).clone()).collect();
-            let list_field =
-                build_list_query(table, &type_name, options, db, &all_tables_owned);
+            let all_tables_owned: Vec<TableInfo> =
+                all_tables.iter().map(|t| (*t).clone()).collect();
+            let list_field = build_list_query(table, &type_name, options, db, &all_tables_owned);
             query = query.field(list_field);
 
             // Mutations for non-view tables with primary keys
@@ -394,8 +402,13 @@ pub fn build_schema(
                 .or_default() += 1;
         }
     }
-    let is_overloaded =
-        |func: &FunctionInfo| fn_field_counts.get(&to_camel_case(&func.name)).copied().unwrap_or(0) > 1;
+    let is_overloaded = |func: &FunctionInfo| {
+        fn_field_counts
+            .get(&to_camel_case(&func.name))
+            .copied()
+            .unwrap_or(0)
+            > 1
+    };
 
     for introspected in &schemas {
         for func in &introspected.functions {
@@ -414,12 +427,7 @@ pub fn build_schema(
                 continue;
             }
 
-            let field = build_custom_function_query(
-                func,
-                &table_names,
-                db,
-                options,
-            );
+            let field = build_custom_function_query(func, &table_names, db, options);
             query = query.field(field);
         }
     }
@@ -443,12 +451,7 @@ pub fn build_schema(
             }
 
             has_mutations = true;
-            let field = build_custom_function_query(
-                func,
-                &table_names,
-                db,
-                options,
-            );
+            let field = build_custom_function_query(func, &table_names, db, options);
             mutation = mutation.field(field);
         }
     }
@@ -490,9 +493,7 @@ pub fn build_schema(
                     };
 
                     if pk_values.len() != info.pk_columns.len() {
-                        return Err(async_graphql::Error::new(
-                            "invalid nodeId: wrong key arity",
-                        ));
+                        return Err(async_graphql::Error::new("invalid nodeId: wrong key arity"));
                     }
 
                     let rls = ctx.data::<RlsContext>().ok();
@@ -526,9 +527,9 @@ pub fn build_schema(
 
                     apply_on_plan_hooks(&ctx, &mut plan);
 
-                    let rows = execute_plan(&plan, &node_db, rls).await.map_err(|e| {
-                        async_graphql::Error::new(format!("database error: {e}"))
-                    })?;
+                    let rows = execute_plan(&plan, &node_db, rls)
+                        .await
+                        .map_err(|e| async_graphql::Error::new(format!("database error: {e}")))?;
 
                     Ok(rows
                         .into_iter()
@@ -542,32 +543,24 @@ pub fn build_schema(
 
     // Relay-classic nested `query` root: `query: Query!` returns the Query type
     // itself, so clients can re-enter the root from any point in a document
-    query = query.field(Field::new(
-        "query",
-        TypeRef::named_nn("Query"),
-        |_ctx| {
-            FieldFuture::new(async {
-                Ok(Some(FieldValue::value(async_graphql::Value::Object(
-                    async_graphql::indexmap::IndexMap::default(),
-                ))))
-            })
-        },
-    ));
+    query = query.field(Field::new("query", TypeRef::named_nn("Query"), |_ctx| {
+        FieldFuture::new(async {
+            Ok(Some(FieldValue::value(async_graphql::Value::Object(
+                async_graphql::indexmap::IndexMap::default(),
+            ))))
+        })
+    }));
 
     // The root Query type is itself a Node (Postgraphile parity), with a
     // constant global id
     query = query
-        .field(Field::new(
-            "id",
-            TypeRef::named_nn(TypeRef::ID),
-            |_ctx| {
-                FieldFuture::new(async {
-                    Ok(Some(FieldValue::value(async_graphql::Value::String(
-                        encode_node_id("Query", &[]),
-                    ))))
-                })
-            },
-        ))
+        .field(Field::new("id", TypeRef::named_nn(TypeRef::ID), |_ctx| {
+            FieldFuture::new(async {
+                Ok(Some(FieldValue::value(async_graphql::Value::String(
+                    encode_node_id("Query", &[]),
+                ))))
+            })
+        }))
         .implement("Node");
 
     schema_builder = schema_builder.register(query);
@@ -613,22 +606,17 @@ pub fn build_schema(
                 let pk_col = pk.columns[0].clone();
                 let db_for_sub = Arc::clone(db);
 
-                let sub_field = SubscriptionField::new(
-                    &field_name,
-                    TypeRef::named(&type_name),
-                    move |ctx| {
+                let sub_field =
+                    SubscriptionField::new(&field_name, TypeRef::named(&type_name), move |ctx| {
                         let db = Arc::clone(&db_for_sub);
                         let schema_name = schema_name.clone();
                         let table_name = table_name.clone();
                         let pk_col = pk_col.clone();
 
                         SubscriptionFieldFuture::new(async move {
-                            let broadcaster =
-                                ctx.data::<ChangeBroadcaster>().map_err(|_| {
-                                    async_graphql::Error::new(
-                                        "subscription broadcaster not available",
-                                    )
-                                })?;
+                            let broadcaster = ctx.data::<ChangeBroadcaster>().map_err(|_| {
+                                async_graphql::Error::new("subscription broadcaster not available")
+                            })?;
 
                             let mut rx = broadcaster.subscribe();
 
@@ -672,8 +660,7 @@ pub fn build_schema(
 
                             Ok(stream)
                         })
-                    },
-                );
+                    });
 
                 subscription = subscription.field(sub_field);
             }
@@ -723,7 +710,8 @@ pub fn build_schema(
                         let json_value = gql_value_to_json(key_value.as_value());
                         filter_parts.push(FilterExpr::Eq {
                             column: col_name.clone(),
-                            value: json_value, cast: None,
+                            value: json_value,
+                            cast: None,
                         });
                     }
 
@@ -750,9 +738,9 @@ pub fn build_schema(
                         }
                     }
 
-                    let rows = execute_plan(&plan, &db, rls).await.map_err(|e| {
-                        async_graphql::Error::new(format!("database error: {e}"))
-                    })?;
+                    let rows = execute_plan(&plan, &db, rls)
+                        .await
+                        .map_err(|e| async_graphql::Error::new(format!("database error: {e}")))?;
 
                     if let Some(row) = rows.into_iter().next() {
                         let obj = row.get("row_to_json").cloned().unwrap_or(row);
@@ -878,7 +866,10 @@ fn build_object_type(
         }
 
         // Skip if the foreign table was filtered out
-        if !all_tables.iter().any(|t| t.name == fk.foreign_table && t.schema == fk.foreign_schema) {
+        if !all_tables
+            .iter()
+            .any(|t| t.name == fk.foreign_table && t.schema == fk.foreign_schema)
+        {
             continue;
         }
 
@@ -918,17 +909,17 @@ fn build_object_type(
                     let fk_json = gql_value_to_json(&fk_value);
                     let key = normalize_key(&fk_json);
 
-                    let loader_key =
-                        LoaderKey::new(&foreign_schema, &foreign_table, &foreign_col);
+                    let loader_key = LoaderKey::new(&foreign_schema, &foreign_table, &foreign_col);
 
                     let registry = ctx.data::<LoaderRegistry>().map_err(|e| {
                         async_graphql::Error::new(format!("loader registry not found: {e:?}"))
                     })?;
 
                     let loader = registry.get_belongs_to(&loader_key);
-                    let row = loader.load_one(key).await.map_err(|e| {
-                        async_graphql::Error::new(format!("database error: {e:?}"))
-                    })?;
+                    let row = loader
+                        .load_one(key)
+                        .await
+                        .map_err(|e| async_graphql::Error::new(format!("database error: {e:?}")))?;
 
                     Ok(row.map(|r| FieldValue::value(serde_json_to_gql_value(&r))))
                 })
@@ -953,8 +944,7 @@ fn build_object_type(
 
             let child_type_name = to_pascal_case(&singularize(&child_table.name));
             let connection_type_name = format!("{child_type_name}Connection");
-            let field_name =
-                has_many_field_name(&child_table.name, &fk.columns[0], &table.name);
+            let field_name = has_many_field_name(&child_table.name, &fk.columns[0], &table.name);
 
             let child_schema = child_table.schema.clone();
             let child_table_name = child_table.name.clone();
@@ -997,7 +987,12 @@ fn build_object_type(
                             #[allow(clippy::cast_possible_wrap)]
                             let total_count = all_rows.len() as i64;
 
-                            let window = connection::compute_window(page_args, default_page_size, max_page_size, total_count);
+                            let window = connection::compute_window(
+                                page_args,
+                                default_page_size,
+                                max_page_size,
+                                total_count,
+                            );
                             let rows: Vec<serde_json::Value> = all_rows
                                 .into_iter()
                                 .skip(window.skip)
@@ -1010,9 +1005,7 @@ fn build_object_type(
                                 total_count,
                             );
 
-                            return Ok(Some(FieldValue::value(serde_json_to_gql_value(
-                                &response,
-                            ))));
+                            return Ok(Some(FieldValue::value(serde_json_to_gql_value(&response))));
                         }
 
                         let pk_value = if let async_graphql::Value::Object(map) = parent {
@@ -1032,7 +1025,8 @@ fn build_object_type(
 
                         let filter = FilterExpr::Eq {
                             column: child_fk_col.clone(),
-                            value: pk_json, cast: None,
+                            value: pk_json,
+                            cast: None,
                         };
 
                         let mut count_plan = PlanNode::Scan {
@@ -1047,13 +1041,19 @@ fn build_object_type(
 
                         apply_on_plan_hooks(&ctx, &mut count_plan);
 
-                        let total_count = execute_plan_count(&count_plan, &db, rls)
-                            .await
-                            .map_err(|e| {
-                                async_graphql::Error::new(format!("database error: {e}"))
-                            })?;
+                        let total_count =
+                            execute_plan_count(&count_plan, &db, rls)
+                                .await
+                                .map_err(|e| {
+                                    async_graphql::Error::new(format!("database error: {e}"))
+                                })?;
 
-                        let window = connection::compute_window(page_args, default_page_size, max_page_size, total_count);
+                        let window = connection::compute_window(
+                            page_args,
+                            default_page_size,
+                            max_page_size,
+                            total_count,
+                        );
 
                         #[allow(clippy::cast_possible_wrap)]
                         let mut data_plan = PlanNode::Scan {
@@ -1068,11 +1068,9 @@ fn build_object_type(
 
                         apply_on_plan_hooks(&ctx, &mut data_plan);
 
-                        let rows = execute_plan(&data_plan, &db, rls)
-                            .await
-                            .map_err(|e| {
-                                async_graphql::Error::new(format!("database error: {e}"))
-                            })?;
+                        let rows = execute_plan(&data_plan, &db, rls).await.map_err(|e| {
+                            async_graphql::Error::new(format!("database error: {e}"))
+                        })?;
 
                         let rows: Vec<serde_json::Value> = rows
                             .iter()
@@ -1122,7 +1120,11 @@ fn build_object_type(
     if options.federation
         && let Some(pk) = &table.primary_key
     {
-        let key_fields: Vec<String> = pk.columns.iter().map(|c| crate::introspect::column_field_name(c)).collect();
+        let key_fields: Vec<String> = pk
+            .columns
+            .iter()
+            .map(|c| crate::introspect::column_field_name(c))
+            .collect();
         object = object.key(key_fields.join(" "));
     }
 
@@ -1371,9 +1373,8 @@ fn build_custom_function_query(
                     }
 
                     // Build function call parameter placeholders
-                    let placeholders: Vec<String> = (1..=params.len())
-                        .map(|i| format!("${i}"))
-                        .collect();
+                    let placeholders: Vec<String> =
+                        (1..=params.len()).map(|i| format!("${i}")).collect();
                     let func_call = format!(
                         "\"{func_schema}\".\"{func_name}\"({})",
                         placeholders.join(", ")
@@ -1383,9 +1384,7 @@ fn build_custom_function_query(
                     let page_args = parse_page_args(&ctx);
 
                     // Count query
-                    let count_sql = format!(
-                        "SELECT COUNT(*) AS count FROM {func_call} AS t"
-                    );
+                    let count_sql = format!("SELECT COUNT(*) AS count FROM {func_call} AS t");
                     let count_rows = db
                         .query_with_rls(&count_sql, &params, rls)
                         .await
@@ -1398,7 +1397,12 @@ fn build_custom_function_query(
                         .and_then(serde_json::Value::as_i64)
                         .unwrap_or(0);
 
-                    let window = connection::compute_window(page_args, default_page_size, max_page_size, total_count);
+                    let window = connection::compute_window(
+                        page_args,
+                        default_page_size,
+                        max_page_size,
+                        total_count,
+                    );
 
                     // Data query
                     let param_count = params.len();
@@ -1425,10 +1429,7 @@ fn build_custom_function_query(
                     let rows: Vec<serde_json::Value> = rows
                         .into_iter()
                         .map(|row| {
-                            let unwrapped = row
-                                .get("row_to_json")
-                                .cloned()
-                                .unwrap_or(row);
+                            let unwrapped = row.get("row_to_json").cloned().unwrap_or(row);
 
                             if let serde_json::Value::Object(map) = unwrapped {
                                 let remapped: serde_json::Map<String, serde_json::Value> = map
@@ -1442,9 +1443,8 @@ fn build_custom_function_query(
                         })
                         .collect();
 
-                    let response = connection::build_connection_response(
-                        rows, window.skip, total_count,
-                    );
+                    let response =
+                        connection::build_connection_response(rows, window.skip, total_count);
 
                     Ok(Some(FieldValue::value(serde_json_to_gql_value(&response))))
                 })
@@ -1458,10 +1458,7 @@ fn build_custom_function_query(
             }
             let (gql_arg_type, _) = map_udt_to_graphql(arg_type);
             let camel_arg = to_camel_case(arg_name);
-            field = field.argument(InputValue::new(
-                camel_arg,
-                TypeRef::named_nn(gql_arg_type),
-            ));
+            field = field.argument(InputValue::new(camel_arg, TypeRef::named_nn(gql_arg_type)));
         }
 
         // Add pagination arguments
@@ -1478,59 +1475,54 @@ fn build_custom_function_query(
         let (gql_type, _is_array) = map_udt_to_graphql(return_base);
         let db = Arc::clone(db);
 
-        let mut field = Field::new(
-            &field_name,
-            TypeRef::named_nn_list(gql_type),
-            move |ctx| {
-                let db = Arc::clone(&db);
-                let func_name = func_name.clone();
-                let func_schema = func_schema.clone();
-                let arguments = arguments.clone();
+        let mut field = Field::new(&field_name, TypeRef::named_nn_list(gql_type), move |ctx| {
+            let db = Arc::clone(&db);
+            let func_name = func_name.clone();
+            let func_schema = func_schema.clone();
+            let arguments = arguments.clone();
 
-                FieldFuture::new(async move {
-                    let rls = ctx.data::<RlsContext>().ok();
+            FieldFuture::new(async move {
+                let rls = ctx.data::<RlsContext>().ok();
 
-                    let mut params: Vec<serde_json::Value> = Vec::new();
-                    for (arg_name, _) in &arguments {
-                        if arg_name.is_empty() {
-                            continue;
-                        }
-                        let camel_arg = to_camel_case(arg_name);
-                        if let Ok(val) = ctx.args.try_get(&camel_arg) {
-                            params.push(value_accessor_to_json(&val));
-                        }
+                let mut params: Vec<serde_json::Value> = Vec::new();
+                for (arg_name, _) in &arguments {
+                    if arg_name.is_empty() {
+                        continue;
                     }
+                    let camel_arg = to_camel_case(arg_name);
+                    if let Ok(val) = ctx.args.try_get(&camel_arg) {
+                        params.push(value_accessor_to_json(&val));
+                    }
+                }
 
-                    let placeholders: Vec<String> = (1..=params.len())
-                        .map(|i| format!("${i}"))
-                        .collect();
+                let placeholders: Vec<String> =
+                    (1..=params.len()).map(|i| format!("${i}")).collect();
 
-                    let sql = format!(
-                        "SELECT \"{func_schema}\".\"{func_name}\"({}) AS result",
-                        placeholders.join(", ")
-                    );
+                let sql = format!(
+                    "SELECT \"{func_schema}\".\"{func_name}\"({}) AS result",
+                    placeholders.join(", ")
+                );
 
-                    let rows = db
-                        .query_with_rls(&sql, &params, rls)
-                        .await
-                        .map_err(|e| async_graphql::Error::new(format!("database error: {e}")))?;
+                let rows = db
+                    .query_with_rls(&sql, &params, rls)
+                    .await
+                    .map_err(|e| async_graphql::Error::new(format!("database error: {e}")))?;
 
-                    let values: Vec<async_graphql::Value> = rows
-                        .iter()
-                        .filter_map(|row| {
-                            let val = row.get("result")?;
-                            if val.is_null() {
-                                None
-                            } else {
-                                Some(serde_json_to_gql_value(val))
-                            }
-                        })
-                        .collect();
+                let values: Vec<async_graphql::Value> = rows
+                    .iter()
+                    .filter_map(|row| {
+                        let val = row.get("result")?;
+                        if val.is_null() {
+                            None
+                        } else {
+                            Some(serde_json_to_gql_value(val))
+                        }
+                    })
+                    .collect();
 
-                    Ok(Some(FieldValue::value(async_graphql::Value::List(values))))
-                })
-            },
-        );
+                Ok(Some(FieldValue::value(async_graphql::Value::List(values))))
+            })
+        });
 
         for (arg_name, arg_type) in &func.arguments {
             if arg_name.is_empty() {
@@ -1538,10 +1530,7 @@ fn build_custom_function_query(
             }
             let (gql_arg_type, _) = map_udt_to_graphql(arg_type);
             let camel_arg = to_camel_case(arg_name);
-            field = field.argument(InputValue::new(
-                camel_arg,
-                TypeRef::named_nn(gql_arg_type),
-            ));
+            field = field.argument(InputValue::new(camel_arg, TypeRef::named_nn(gql_arg_type)));
         }
 
         field
@@ -1550,57 +1539,52 @@ fn build_custom_function_query(
         let (gql_type, _is_array) = map_udt_to_graphql(return_base);
         let db = Arc::clone(db);
 
-        let mut field = Field::new(
-            &field_name,
-            TypeRef::named(gql_type),
-            move |ctx| {
-                let db = Arc::clone(&db);
-                let func_name = func_name.clone();
-                let func_schema = func_schema.clone();
-                let arguments = arguments.clone();
+        let mut field = Field::new(&field_name, TypeRef::named(gql_type), move |ctx| {
+            let db = Arc::clone(&db);
+            let func_name = func_name.clone();
+            let func_schema = func_schema.clone();
+            let arguments = arguments.clone();
 
-                FieldFuture::new(async move {
-                    let rls = ctx.data::<RlsContext>().ok();
+            FieldFuture::new(async move {
+                let rls = ctx.data::<RlsContext>().ok();
 
-                    let mut params: Vec<serde_json::Value> = Vec::new();
-                    for (arg_name, _) in &arguments {
-                        if arg_name.is_empty() {
-                            continue;
-                        }
-                        let camel_arg = to_camel_case(arg_name);
-                        if let Ok(val) = ctx.args.try_get(&camel_arg) {
-                            params.push(value_accessor_to_json(&val));
-                        }
+                let mut params: Vec<serde_json::Value> = Vec::new();
+                for (arg_name, _) in &arguments {
+                    if arg_name.is_empty() {
+                        continue;
                     }
-
-                    let placeholders: Vec<String> = (1..=params.len())
-                        .map(|i| format!("${i}"))
-                        .collect();
-
-                    let sql = format!(
-                        "SELECT \"{func_schema}\".\"{func_name}\"({}) AS result",
-                        placeholders.join(", ")
-                    );
-
-                    let rows = db
-                        .query_with_rls(&sql, &params, rls)
-                        .await
-                        .map_err(|e| async_graphql::Error::new(format!("database error: {e}")))?;
-
-                    let result = rows
-                        .first()
-                        .and_then(|row| row.get("result"))
-                        .cloned()
-                        .unwrap_or(serde_json::Value::Null);
-
-                    if result.is_null() {
-                        Ok(None)
-                    } else {
-                        Ok(Some(FieldValue::value(serde_json_to_gql_value(&result))))
+                    let camel_arg = to_camel_case(arg_name);
+                    if let Ok(val) = ctx.args.try_get(&camel_arg) {
+                        params.push(value_accessor_to_json(&val));
                     }
-                })
-            },
-        );
+                }
+
+                let placeholders: Vec<String> =
+                    (1..=params.len()).map(|i| format!("${i}")).collect();
+
+                let sql = format!(
+                    "SELECT \"{func_schema}\".\"{func_name}\"({}) AS result",
+                    placeholders.join(", ")
+                );
+
+                let rows = db
+                    .query_with_rls(&sql, &params, rls)
+                    .await
+                    .map_err(|e| async_graphql::Error::new(format!("database error: {e}")))?;
+
+                let result = rows
+                    .first()
+                    .and_then(|row| row.get("result"))
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null);
+
+                if result.is_null() {
+                    Ok(None)
+                } else {
+                    Ok(Some(FieldValue::value(serde_json_to_gql_value(&result))))
+                }
+            })
+        });
 
         for (arg_name, arg_type) in &func.arguments {
             if arg_name.is_empty() {
@@ -1608,10 +1592,7 @@ fn build_custom_function_query(
             }
             let (gql_arg_type, _) = map_udt_to_graphql(arg_type);
             let camel_arg = to_camel_case(arg_name);
-            field = field.argument(InputValue::new(
-                camel_arg,
-                TypeRef::named_nn(gql_arg_type),
-            ));
+            field = field.argument(InputValue::new(camel_arg, TypeRef::named_nn(gql_arg_type)));
         }
 
         field
@@ -1645,7 +1626,11 @@ fn build_singular_query(
         .iter()
         .map(|col| {
             let (gql_type, _) = resolve_column_type(col, enum_names);
-            (crate::introspect::column_field_name(&col.name), col.name.clone(), gql_type)
+            (
+                crate::introspect::column_field_name(&col.name),
+                col.name.clone(),
+                gql_type,
+            )
         })
         .collect();
 
@@ -1654,119 +1639,23 @@ fn build_singular_query(
     let db = Arc::clone(db);
     let pk_args_clone = pk_args.clone();
 
-    let mut field = Field::new(
-        field_name,
-        TypeRef::named(type_name),
-        move |ctx| {
-            let db = Arc::clone(&db);
-            let schema_name = schema_name.clone();
-            let table_name = table_name.clone();
-            let pk_args = pk_args_clone.clone();
-
-            FieldFuture::new(async move {
-                let rls = ctx.data::<RlsContext>().ok();
-
-                let mut filter_parts = Vec::with_capacity(pk_args.len());
-                for (arg_name, col_name, _) in &pk_args {
-                    let arg_value = ctx.args.try_get(arg_name)?;
-                    let json_value = value_accessor_to_json(&arg_value);
-                    filter_parts.push(FilterExpr::Eq {
-                        column: col_name.clone(),
-                        value: json_value, cast: None,
-                    });
-                }
-
-                let filter = if filter_parts.len() == 1 {
-                    filter_parts.remove(0)
-                } else {
-                    FilterExpr::And(filter_parts)
-                };
-
-                let mut plan = PlanNode::Scan {
-                    schema: schema_name.clone(),
-                    table: table_name.clone(),
-                    filter: Some(filter),
-                    order_by: None,
-                    limit: Some(1),
-                    offset: None,
-                    selections: vec![],
-                };
-
-                apply_on_plan_hooks(&ctx, &mut plan);
-
-                let rows = execute_plan(&plan, &db, rls).await.map_err(|e| {
-                    async_graphql::Error::new(format!("database error: {e}"))
-                })?;
-
-                Ok(rows
-                    .into_iter()
-                    .next()
-                    .map(|row| row_json_to_field_value(&row)))
-            })
-        },
-    );
-
-    for (arg_name, _, gql_type) in &pk_args {
-        field = field.argument(InputValue::new(arg_name.as_str(), TypeRef::named_nn(gql_type.as_str())));
-    }
-
-    field
-}
-
-/// Build a singular query field for a unique constraint.
-///
-/// For example, a UNIQUE on `users.email` produces `userByEmail(email: String!): User`.
-/// Composite unique constraints produce multiple arguments:
-/// `postBySlugAndLocale(slug: String!, locale: String!): Post`.
-fn build_unique_query(
-    table: &TableInfo,
-    type_name: &str,
-    constraint: &UniqueConstraint,
-    enum_names: &HashSet<String>,
-    db: &Arc<dyn Database>,
-) -> Field {
-    // Field name: {camelTable}By{PascalCol1}{PascalCol2}...
-    let suffix: String = constraint.columns.iter().map(|c| to_pascal_case(c)).collect();
-    let field_name = format!("{}By{suffix}", to_camel_case(&singularize(&table.name)));
-
-    // Resolve column metadata for each unique constraint column
-    let col_infos: Vec<(&ColumnInfo, String)> = constraint
-        .columns
-        .iter()
-        .filter_map(|col_name| {
-            table
-                .columns
-                .iter()
-                .find(|c| &c.name == col_name)
-                .map(|col| {
-                    let (gql_type, _) = resolve_column_type(col, enum_names);
-                    (col, gql_type)
-                })
-        })
-        .collect();
-
-    let schema_name = table.schema.clone();
-    let table_name = table.name.clone();
-    let constraint_columns: Vec<String> = constraint.columns.clone();
-    let arg_names: Vec<String> = constraint.columns.iter().map(|c| crate::introspect::column_field_name(c)).collect();
-    let db = Arc::clone(db);
-
     let mut field = Field::new(field_name, TypeRef::named(type_name), move |ctx| {
         let db = Arc::clone(&db);
         let schema_name = schema_name.clone();
         let table_name = table_name.clone();
-        let constraint_columns = constraint_columns.clone();
-        let arg_names = arg_names.clone();
+        let pk_args = pk_args_clone.clone();
 
         FieldFuture::new(async move {
             let rls = ctx.data::<RlsContext>().ok();
-            let mut filter_parts = Vec::with_capacity(constraint_columns.len());
-            for (col_name, arg_name) in constraint_columns.iter().zip(&arg_names) {
+
+            let mut filter_parts = Vec::with_capacity(pk_args.len());
+            for (arg_name, col_name, _) in &pk_args {
                 let arg_value = ctx.args.try_get(arg_name)?;
                 let json_value = value_accessor_to_json(&arg_value);
                 filter_parts.push(FilterExpr::Eq {
                     column: col_name.clone(),
-                    value: json_value, cast: None,
+                    value: json_value,
+                    cast: None,
                 });
             }
 
@@ -1788,9 +1677,114 @@ fn build_unique_query(
 
             apply_on_plan_hooks(&ctx, &mut plan);
 
-            let rows = execute_plan(&plan, &db, rls).await.map_err(|e| {
-                async_graphql::Error::new(format!("database error: {e}"))
-            })?;
+            let rows = execute_plan(&plan, &db, rls)
+                .await
+                .map_err(|e| async_graphql::Error::new(format!("database error: {e}")))?;
+
+            Ok(rows
+                .into_iter()
+                .next()
+                .map(|row| row_json_to_field_value(&row)))
+        })
+    });
+
+    for (arg_name, _, gql_type) in &pk_args {
+        field = field.argument(InputValue::new(
+            arg_name.as_str(),
+            TypeRef::named_nn(gql_type.as_str()),
+        ));
+    }
+
+    field
+}
+
+/// Build a singular query field for a unique constraint.
+///
+/// For example, a UNIQUE on `users.email` produces `userByEmail(email: String!): User`.
+/// Composite unique constraints produce multiple arguments:
+/// `postBySlugAndLocale(slug: String!, locale: String!): Post`.
+fn build_unique_query(
+    table: &TableInfo,
+    type_name: &str,
+    constraint: &UniqueConstraint,
+    enum_names: &HashSet<String>,
+    db: &Arc<dyn Database>,
+) -> Field {
+    // Field name: {camelTable}By{PascalCol1}{PascalCol2}...
+    let suffix: String = constraint
+        .columns
+        .iter()
+        .map(|c| to_pascal_case(c))
+        .collect();
+    let field_name = format!("{}By{suffix}", to_camel_case(&singularize(&table.name)));
+
+    // Resolve column metadata for each unique constraint column
+    let col_infos: Vec<(&ColumnInfo, String)> = constraint
+        .columns
+        .iter()
+        .filter_map(|col_name| {
+            table
+                .columns
+                .iter()
+                .find(|c| &c.name == col_name)
+                .map(|col| {
+                    let (gql_type, _) = resolve_column_type(col, enum_names);
+                    (col, gql_type)
+                })
+        })
+        .collect();
+
+    let schema_name = table.schema.clone();
+    let table_name = table.name.clone();
+    let constraint_columns: Vec<String> = constraint.columns.clone();
+    let arg_names: Vec<String> = constraint
+        .columns
+        .iter()
+        .map(|c| crate::introspect::column_field_name(c))
+        .collect();
+    let db = Arc::clone(db);
+
+    let mut field = Field::new(field_name, TypeRef::named(type_name), move |ctx| {
+        let db = Arc::clone(&db);
+        let schema_name = schema_name.clone();
+        let table_name = table_name.clone();
+        let constraint_columns = constraint_columns.clone();
+        let arg_names = arg_names.clone();
+
+        FieldFuture::new(async move {
+            let rls = ctx.data::<RlsContext>().ok();
+            let mut filter_parts = Vec::with_capacity(constraint_columns.len());
+            for (col_name, arg_name) in constraint_columns.iter().zip(&arg_names) {
+                let arg_value = ctx.args.try_get(arg_name)?;
+                let json_value = value_accessor_to_json(&arg_value);
+                filter_parts.push(FilterExpr::Eq {
+                    column: col_name.clone(),
+                    value: json_value,
+                    cast: None,
+                });
+            }
+
+            let filter = if filter_parts.len() == 1 {
+                filter_parts.remove(0)
+            } else {
+                FilterExpr::And(filter_parts)
+            };
+
+            let mut plan = PlanNode::Scan {
+                schema: schema_name.clone(),
+                table: table_name.clone(),
+                filter: Some(filter),
+                order_by: None,
+                limit: Some(1),
+                offset: None,
+                selections: vec![],
+            };
+
+            apply_on_plan_hooks(&ctx, &mut plan);
+
+            let rows = execute_plan(&plan, &db, rls)
+                .await
+                .map_err(|e| async_graphql::Error::new(format!("database error: {e}")))?;
 
             Ok(rows
                 .into_iter()
@@ -1802,7 +1796,10 @@ fn build_unique_query(
     // Add each unique constraint column as a required argument
     for (col, gql_type) in &col_infos {
         let arg_name = crate::introspect::column_field_name(&col.name);
-        field = field.argument(InputValue::new(arg_name, TypeRef::named_nn(gql_type.as_str())));
+        field = field.argument(InputValue::new(
+            arg_name,
+            TypeRef::named_nn(gql_type.as_str()),
+        ));
     }
 
     field
@@ -2018,7 +2015,9 @@ fn build_list_query(
                     let rows = raw
                         .iter()
                         .map(|row| {
-                            row.get("row_to_json").cloned().unwrap_or_else(|| row.clone())
+                            row.get("row_to_json")
+                                .cloned()
+                                .unwrap_or_else(|| row.clone())
                         })
                         .collect();
                     (rows, window.skip)
@@ -2026,8 +2025,7 @@ fn build_list_query(
                     (vec![], 0)
                 };
 
-                let mut response =
-                    connection::build_connection_response(rows, skip, total_count);
+                let mut response = connection::build_connection_response(rows, skip, total_count);
 
                 // Compute aggregates only when the query asked for them
                 if want_agg {
@@ -2072,10 +2070,7 @@ fn build_list_query(
         "condition",
         TypeRef::named(&condition_type_name),
     ))
-    .argument(InputValue::new(
-        "filter",
-        TypeRef::named(&filter_type_name),
-    ))
+    .argument(InputValue::new("filter", TypeRef::named(&filter_type_name)))
     .argument(InputValue::new(
         "orderBy",
         TypeRef::named_nn_list(&order_by_type_name),
@@ -2277,17 +2272,12 @@ pub fn singularize(s: &str) -> String {
 pub fn pluralize(s: &str) -> String {
     if s.ends_with('s') || s.ends_with("sh") || s.ends_with("ch") || s.ends_with('x') {
         format!("{s}es")
-    } else if s.ends_with('y')
-        && !s.ends_with("ey")
-        && !s.ends_with("ay")
-        && !s.ends_with("oy")
-    {
+    } else if s.ends_with('y') && !s.ends_with("ey") && !s.ends_with("ay") && !s.ends_with("oy") {
         format!("{}ies", &s[..s.len() - 1])
     } else {
         format!("{s}s")
     }
 }
-
 
 /// Build nested relationship input types for a create mutation and register
 /// them on the schema builder.
@@ -2316,9 +2306,9 @@ fn build_nested_rel_inputs(
             continue;
         }
 
-        let related_table = all_tables.iter().find(|t| {
-            t.name == fk.foreign_table && t.schema == fk.foreign_schema
-        });
+        let related_table = all_tables
+            .iter()
+            .find(|t| t.name == fk.foreign_table && t.schema == fk.foreign_schema);
         let Some(related_table) = related_table else {
             continue;
         };
@@ -2343,7 +2333,11 @@ fn build_nested_rel_inputs(
                 pk.columns
                     .iter()
                     .filter_map(|name| {
-                        related_table.columns.iter().find(|c| &c.name == name).cloned()
+                        related_table
+                            .columns
+                            .iter()
+                            .find(|c| &c.name == name)
+                            .cloned()
                     })
                     .collect()
             })
@@ -2356,23 +2350,23 @@ fn build_nested_rel_inputs(
         let related_pk_column_names: Vec<String> =
             related_pk_cols.iter().map(|c| c.name.clone()).collect();
 
-        schema_builder = schema_builder.register(
-            mutations::build_nested_connect_input(&connect_name, &related_pk_cols, enum_names),
-        );
+        schema_builder = schema_builder.register(mutations::build_nested_connect_input(
+            &connect_name,
+            &related_pk_cols,
+            enum_names,
+        ));
         // Check if the related table has @omit(create)
         let related_omit_create = related_table
             .tags
             .get("omit")
             .is_some_and(|v| v.contains("create"));
 
-        schema_builder = schema_builder.register(
-            mutations::build_nested_belongs_to_input(
-                &container_name,
-                &related_create_input,
-                &connect_name,
-                related_omit_create,
-            ),
-        );
+        schema_builder = schema_builder.register(mutations::build_nested_belongs_to_input(
+            &container_name,
+            &related_create_input,
+            &connect_name,
+            related_omit_create,
+        ));
 
         nested_fields.push(mutations::NestedRelField {
             field_name: rel_field_name.clone(),
@@ -2431,9 +2425,10 @@ fn build_nested_rel_inputs(
             let container_name = format!("{type_name}{pascal_rel_field}Input");
             let child_create_input = format!("{child_type}Input");
 
-            schema_builder = schema_builder.register(
-                mutations::build_nested_has_many_input(&container_name, &child_create_input),
-            );
+            schema_builder = schema_builder.register(mutations::build_nested_has_many_input(
+                &container_name,
+                &child_create_input,
+            ));
 
             nested_fields.push(mutations::NestedRelField {
                 field_name: rel_field_name.clone(),
@@ -2505,8 +2500,7 @@ fn register_mutation_types(
             .flatten()
             .collect();
 
-        schema_builder =
-            schema_builder.register(mutations::build_on_conflict_input(type_name));
+        schema_builder = schema_builder.register(mutations::build_on_conflict_input(type_name));
         // Inner row input ({Type}Input) carries the columns + nested fields
         schema_builder = schema_builder.register(mutations::build_input_object(
             table,
@@ -2523,23 +2517,41 @@ fn register_mutation_types(
             table_field_name,
             type_name,
         ));
-        mutation = mutation.field(build_create_mutation(table, type_name, table_field_name, db, &nested_rels));
+        mutation = mutation.field(build_create_mutation(
+            table,
+            type_name,
+            table_field_name,
+            db,
+            &nested_rels,
+        ));
 
         // Bulk create
-        schema_builder = schema_builder
-            .register(mutations::build_bulk_create_input(type_name, &plural_type_name));
+        schema_builder = schema_builder.register(mutations::build_bulk_create_input(
+            type_name,
+            &plural_type_name,
+        ));
         schema_builder = schema_builder.register(build_bulk_mutation_payload(
             &format!("Create{plural_type_name}Bulk"),
             &plural_field_name,
             type_name,
         ));
-        mutation = mutation.field(build_bulk_create_mutation(table, type_name, &plural_field_name, db));
+        mutation = mutation.field(build_bulk_create_mutation(
+            table,
+            type_name,
+            &plural_field_name,
+            db,
+        ));
     }
 
     // Key mappings shared by the primary-key and node-id mutation variants
     let pk_mappings: Vec<(String, String)> = pk_cols
         .iter()
-        .map(|c| (crate::introspect::column_field_name(&c.name), c.name.clone()))
+        .map(|c| {
+            (
+                crate::introspect::column_field_name(&c.name),
+                c.name.clone(),
+            )
+        })
         .collect();
     let pk_col_names: Vec<String> = pk_cols.iter().map(|c| c.name.clone()).collect();
 
@@ -2571,7 +2583,12 @@ fn register_mutation_types(
                 .join("And");
             let mappings: Vec<(String, String)> = cols
                 .iter()
-                .map(|c| (crate::introspect::column_field_name(&c.name), c.name.clone()))
+                .map(|c| {
+                    (
+                        crate::introspect::column_field_name(&c.name),
+                        c.name.clone(),
+                    )
+                })
                 .collect();
             Some((suffix, cols, mappings))
         })
@@ -2585,8 +2602,9 @@ fn register_mutation_types(
             pk_cols,
             enum_names,
         ));
-        schema_builder = schema_builder
-            .register(mutations::build_update_patch(table, type_name, pk_cols, enum_names));
+        schema_builder = schema_builder.register(mutations::build_update_patch(
+            table, type_name, pk_cols, enum_names,
+        ));
         schema_builder = schema_builder.register(build_mutation_payload(
             &format!("Update{type_name}"),
             table_field_name,
@@ -2604,8 +2622,11 @@ fn register_mutation_types(
 
         // By global node id: update{Type}ById
         let by_id_input = format!("Update{type_name}ByIdInput");
-        schema_builder = schema_builder
-            .register(mutations::build_node_id_input(&by_id_input, type_name, true));
+        schema_builder = schema_builder.register(mutations::build_node_id_input(
+            &by_id_input,
+            type_name,
+            true,
+        ));
         mutation = mutation.field(build_node_id_update_mutation(
             table,
             type_name,
@@ -2633,22 +2654,31 @@ fn register_mutation_types(
         }
 
         // Bulk update
-        schema_builder = schema_builder
-            .register(mutations::build_bulk_update_input(type_name, &plural_type_name));
+        schema_builder = schema_builder.register(mutations::build_bulk_update_input(
+            type_name,
+            &plural_type_name,
+        ));
         schema_builder = schema_builder.register(build_bulk_mutation_payload(
             &format!("Update{plural_type_name}Bulk"),
             &plural_field_name,
             type_name,
         ));
-        mutation = mutation.field(build_bulk_update_mutation(table, type_name, &plural_field_name, db));
+        mutation = mutation.field(build_bulk_update_mutation(
+            table,
+            type_name,
+            &plural_field_name,
+            db,
+        ));
     }
 
     if !omit_delete {
         let input_name = format!("Delete{type_name}Input");
-        schema_builder = schema_builder
-            .register(mutations::build_delete_input(&input_name, pk_cols, enum_names));
-        schema_builder =
-            schema_builder.register(build_delete_payload(table_field_name, type_name));
+        schema_builder = schema_builder.register(mutations::build_delete_input(
+            &input_name,
+            pk_cols,
+            enum_names,
+        ));
+        schema_builder = schema_builder.register(build_delete_payload(table_field_name, type_name));
         mutation = mutation.field(build_delete_mutation(
             table,
             type_name,
@@ -2662,8 +2692,11 @@ fn register_mutation_types(
 
         // By global node id: delete{Type}ById
         let by_id_input = format!("Delete{type_name}ByIdInput");
-        schema_builder = schema_builder
-            .register(mutations::build_node_id_input(&by_id_input, type_name, false));
+        schema_builder = schema_builder.register(mutations::build_node_id_input(
+            &by_id_input,
+            type_name,
+            false,
+        ));
         mutation = mutation.field(build_node_id_delete_mutation(
             table,
             type_name,
@@ -2676,8 +2709,8 @@ fn register_mutation_types(
         for (suffix, cols, mappings) in &unique_variants {
             let field = format!("delete{type_name}By{suffix}");
             let input = format!("Delete{type_name}By{suffix}Input");
-            schema_builder = schema_builder
-                .register(mutations::build_delete_input(&input, cols, enum_names));
+            schema_builder =
+                schema_builder.register(mutations::build_delete_input(&input, cols, enum_names));
             mutation = mutation.field(build_delete_mutation(
                 table,
                 type_name,
@@ -2691,25 +2724,28 @@ fn register_mutation_types(
         }
 
         // Bulk delete
-        schema_builder = schema_builder
-            .register(mutations::build_bulk_delete_input(type_name, &plural_type_name));
+        schema_builder = schema_builder.register(mutations::build_bulk_delete_input(
+            type_name,
+            &plural_type_name,
+        ));
         schema_builder = schema_builder.register(build_bulk_mutation_payload(
             &format!("Delete{plural_type_name}Bulk"),
             &plural_field_name,
             type_name,
         ));
-        mutation = mutation.field(build_bulk_delete_mutation(table, type_name, &plural_field_name, db));
+        mutation = mutation.field(build_bulk_delete_mutation(
+            table,
+            type_name,
+            &plural_field_name,
+            db,
+        ));
     }
 
     (schema_builder, mutation)
 }
 
 /// Build a mutation payload object type with `clientMutationId` and the entity field.
-fn build_mutation_payload(
-    prefix: &str,
-    table_field_name: &str,
-    entity_type_name: &str,
-) -> Object {
+fn build_mutation_payload(prefix: &str, table_field_name: &str, entity_type_name: &str) -> Object {
     let payload_name = format!("{prefix}Payload");
     let field_name = table_field_name.to_string();
     let entity_type = entity_type_name.to_string();
@@ -2824,7 +2860,9 @@ fn build_bulk_mutation_payload(
                 if let async_graphql::Value::Object(map) = parent {
                     Ok(map.get("affectedRows").cloned().map(FieldValue::value))
                 } else {
-                    Ok(Some(FieldValue::value(async_graphql::Value::Number(0.into()))))
+                    Ok(Some(FieldValue::value(async_graphql::Value::Number(
+                        0.into(),
+                    ))))
                 }
             })
         },
@@ -2839,9 +2877,9 @@ fn build_bulk_mutation_payload(
                 let parent = ctx.parent_value.try_to_value()?;
                 if let async_graphql::Value::Object(map) = parent {
                     match map.get(field_name.as_str()).cloned() {
-                        Some(async_graphql::Value::List(items)) => {
-                            Ok(Some(FieldValue::list(items.into_iter().map(FieldValue::value))))
-                        }
+                        Some(async_graphql::Value::List(items)) => Ok(Some(FieldValue::list(
+                            items.into_iter().map(FieldValue::value),
+                        ))),
                         _ => Ok(Some(FieldValue::list(std::iter::empty::<FieldValue<'_>>()))),
                     }
                 } else {
@@ -2900,12 +2938,12 @@ fn build_bulk_create_mutation(
                 let mut results = Vec::with_capacity(objects.len());
 
                 for obj in &objects {
-                    let (sql, params) =
-                        mutations::create_to_sql(obj, &table_info, &schema_name);
+                    let (sql, params) = mutations::create_to_sql(obj, &table_info, &schema_name);
 
-                    let rows = db.query_with_rls(&sql, &params, rls).await.map_err(|e| {
-                        async_graphql::Error::new(format!("database error: {e}"))
-                    })?;
+                    let rows = db
+                        .query_with_rls(&sql, &params, rls)
+                        .await
+                        .map_err(|e| async_graphql::Error::new(format!("database error: {e}")))?;
 
                     let row = rows
                         .into_iter()
@@ -2932,11 +2970,16 @@ fn build_bulk_create_mutation(
                     async_graphql::Value::List(results),
                 );
 
-                Ok(Some(FieldValue::value(async_graphql::Value::Object(payload))))
+                Ok(Some(FieldValue::value(async_graphql::Value::Object(
+                    payload,
+                ))))
             })
         },
     )
-    .argument(InputValue::new("input", TypeRef::named_nn(&input_type_name)))
+    .argument(InputValue::new(
+        "input",
+        TypeRef::named_nn(&input_type_name),
+    ))
 }
 
 /// Build an `update{Types}` bulk update mutation field.
@@ -2990,9 +3033,10 @@ fn build_bulk_update_mutation(
                 let filter_expr =
                     filter_to_filter(&where_condition, &table_info.columns, &table_info.schema);
 
-                let (filter_sql, filter_params) = filter_expr
-                    .as_ref()
-                    .map_or_else(|| ("TRUE".to_string(), Vec::new()), |expr| crate::planner::compile_filter(expr, 1));
+                let (filter_sql, filter_params) = filter_expr.as_ref().map_or_else(
+                    || ("TRUE".to_string(), Vec::new()),
+                    |expr| crate::planner::compile_filter(expr, 1),
+                );
 
                 let (sql, params) = mutations::bulk_update_to_sql(
                     &patch,
@@ -3002,9 +3046,10 @@ fn build_bulk_update_mutation(
                     &schema_name,
                 );
 
-                let rows = db.query_with_rls(&sql, &params, rls).await.map_err(|e| {
-                    async_graphql::Error::new(format!("database error: {e}"))
-                })?;
+                let rows = db
+                    .query_with_rls(&sql, &params, rls)
+                    .await
+                    .map_err(|e| async_graphql::Error::new(format!("database error: {e}")))?;
 
                 let results: Vec<async_graphql::Value> = rows
                     .iter()
@@ -3030,11 +3075,16 @@ fn build_bulk_update_mutation(
                     async_graphql::Value::List(results),
                 );
 
-                Ok(Some(FieldValue::value(async_graphql::Value::Object(payload))))
+                Ok(Some(FieldValue::value(async_graphql::Value::Object(
+                    payload,
+                ))))
             })
         },
     )
-    .argument(InputValue::new("input", TypeRef::named_nn(&input_type_name)))
+    .argument(InputValue::new(
+        "input",
+        TypeRef::named_nn(&input_type_name),
+    ))
 }
 
 /// Build a `delete{Types}` bulk delete mutation field.
@@ -3082,9 +3132,10 @@ fn build_bulk_delete_mutation(
                 let filter_expr =
                     filter_to_filter(&where_condition, &table_info.columns, &table_info.schema);
 
-                let (filter_sql, filter_params) = filter_expr
-                    .as_ref()
-                    .map_or_else(|| ("TRUE".to_string(), Vec::new()), |expr| crate::planner::compile_filter(expr, 1));
+                let (filter_sql, filter_params) = filter_expr.as_ref().map_or_else(
+                    || ("TRUE".to_string(), Vec::new()),
+                    |expr| crate::planner::compile_filter(expr, 1),
+                );
 
                 let (sql, params) = mutations::bulk_delete_to_sql(
                     &filter_sql,
@@ -3093,9 +3144,10 @@ fn build_bulk_delete_mutation(
                     &schema_name,
                 );
 
-                let rows = db.query_with_rls(&sql, &params, rls).await.map_err(|e| {
-                    async_graphql::Error::new(format!("database error: {e}"))
-                })?;
+                let rows = db
+                    .query_with_rls(&sql, &params, rls)
+                    .await
+                    .map_err(|e| async_graphql::Error::new(format!("database error: {e}")))?;
 
                 let results: Vec<async_graphql::Value> = rows
                     .iter()
@@ -3121,11 +3173,16 @@ fn build_bulk_delete_mutation(
                     async_graphql::Value::List(results),
                 );
 
-                Ok(Some(FieldValue::value(async_graphql::Value::Object(payload))))
+                Ok(Some(FieldValue::value(async_graphql::Value::Object(
+                    payload,
+                ))))
             })
         },
     )
-    .argument(InputValue::new("input", TypeRef::named_nn(&input_type_name)))
+    .argument(InputValue::new(
+        "input",
+        TypeRef::named_nn(&input_type_name),
+    ))
 }
 
 /// Build a `create{Type}` mutation field.
@@ -3461,23 +3518,18 @@ fn build_update_mutation(
                     .cloned()
                     .unwrap_or(serde_json::Value::Null);
 
-                let (sql, params) = mutations::update_to_sql(
-                    &pk_columns,
-                    &patch,
-                    &table_info,
-                    &schema_name,
-                );
+                let (sql, params) =
+                    mutations::update_to_sql(&pk_columns, &patch, &table_info, &schema_name);
 
-                let rows = db.query_with_rls(&sql, &params, rls).await.map_err(|e| {
-                    async_graphql::Error::new(format!("database error: {e}"))
-                })?;
+                let rows = db
+                    .query_with_rls(&sql, &params, rls)
+                    .await
+                    .map_err(|e| async_graphql::Error::new(format!("database error: {e}")))?;
 
                 let row = rows
                     .into_iter()
                     .next()
-                    .and_then(|r| {
-                        r.get("row_to_json").cloned().or(Some(r))
-                    })
+                    .and_then(|r| r.get("row_to_json").cloned().or(Some(r)))
                     .unwrap_or(serde_json::Value::Null);
 
                 let mut payload = serde_json::Map::new();
@@ -3490,7 +3542,10 @@ fn build_update_mutation(
             })
         },
     )
-    .argument(InputValue::new("input", TypeRef::named_nn(&input_type_name)))
+    .argument(InputValue::new(
+        "input",
+        TypeRef::named_nn(&input_type_name),
+    ))
 }
 
 /// Build a `delete{Type}` mutation field.
@@ -3552,22 +3607,18 @@ fn build_delete_mutation(
                     })
                     .collect();
 
-                let (sql, params) = mutations::delete_to_sql(
-                    &pk_columns,
-                    &table_info,
-                    &schema_name,
-                );
+                let (sql, params) =
+                    mutations::delete_to_sql(&pk_columns, &table_info, &schema_name);
 
-                let rows = db.query_with_rls(&sql, &params, rls).await.map_err(|e| {
-                    async_graphql::Error::new(format!("database error: {e}"))
-                })?;
+                let rows = db
+                    .query_with_rls(&sql, &params, rls)
+                    .await
+                    .map_err(|e| async_graphql::Error::new(format!("database error: {e}")))?;
 
                 let row = rows
                     .into_iter()
                     .next()
-                    .and_then(|r| {
-                        r.get("row_to_json").cloned().or(Some(r))
-                    })
+                    .and_then(|r| r.get("row_to_json").cloned().or(Some(r)))
                     .unwrap_or(serde_json::Value::Null);
 
                 // Encode the deleted row's global id for `deleted<Type>Id`
@@ -3577,7 +3628,9 @@ fn build_delete_mutation(
                     let pk_values: Vec<serde_json::Value> = pk_col_names
                         .iter()
                         .map(|c| {
-                            row.get(c.as_str()).cloned().unwrap_or(serde_json::Value::Null)
+                            row.get(c.as_str())
+                                .cloned()
+                                .unwrap_or(serde_json::Value::Null)
                         })
                         .collect();
                     serde_json::Value::String(encode_node_id(&node_type, &pk_values))
@@ -3594,7 +3647,10 @@ fn build_delete_mutation(
             })
         },
     )
-    .argument(InputValue::new("input", TypeRef::named_nn(&input_type_name)))
+    .argument(InputValue::new(
+        "input",
+        TypeRef::named_nn(&input_type_name),
+    ))
 }
 
 /// Build an `update{Type}ById` mutation keyed on the global node `id`.
@@ -3615,48 +3671,62 @@ fn build_node_id_update_mutation(
     let pk_col_names = pk_col_names.to_vec();
     let db = Arc::clone(db);
 
-    Field::new(&field_name, TypeRef::named(&payload_type_name), move |ctx| {
-        let db = Arc::clone(&db);
-        let schema_name = schema_name.clone();
-        let table_info = table_info.clone();
-        let table_field = table_field.clone();
-        let pk_col_names = pk_col_names.clone();
-        let node_type = node_type.clone();
-        FieldFuture::new(async move {
-            let rls = ctx.data::<RlsContext>().ok();
-            let input_json = gql_value_to_json(ctx.args.try_get("input")?.as_value());
-            let client_mutation_id = input_json
-                .get("clientMutationId")
-                .cloned()
-                .unwrap_or(serde_json::Value::Null);
-            let global_id = input_json.get("id").and_then(|v| v.as_str()).unwrap_or_default();
-            let (decoded_type, pk_values) = decode_node_id(global_id)
-                .map_err(|e| async_graphql::Error::new(format!("invalid id: {e}")))?;
-            if decoded_type != node_type || pk_values.len() != pk_col_names.len() {
-                return Err(async_graphql::Error::new("invalid id for this type"));
-            }
-            let pk_columns: Vec<(String, serde_json::Value)> =
-                pk_col_names.iter().cloned().zip(pk_values).collect();
-            let patch = input_json.get("patch").cloned().unwrap_or(serde_json::Value::Null);
-            let (sql, params) =
-                mutations::update_to_sql(&pk_columns, &patch, &table_info, &schema_name);
-            let rows = db.query_with_rls(&sql, &params, rls).await.map_err(|e| {
-                async_graphql::Error::new(format!("database error: {e}"))
-            })?;
-            let row = rows
-                .into_iter()
-                .next()
-                .and_then(|r| r.get("row_to_json").cloned().or(Some(r)))
-                .unwrap_or(serde_json::Value::Null);
-            let mut payload = serde_json::Map::new();
-            payload.insert("clientMutationId".to_string(), client_mutation_id);
-            payload.insert(table_field, row);
-            Ok(Some(FieldValue::value(serde_json_to_gql_value(
-                &serde_json::Value::Object(payload),
-            ))))
-        })
-    })
-    .argument(InputValue::new("input", TypeRef::named_nn(&input_type_name)))
+    Field::new(
+        &field_name,
+        TypeRef::named(&payload_type_name),
+        move |ctx| {
+            let db = Arc::clone(&db);
+            let schema_name = schema_name.clone();
+            let table_info = table_info.clone();
+            let table_field = table_field.clone();
+            let pk_col_names = pk_col_names.clone();
+            let node_type = node_type.clone();
+            FieldFuture::new(async move {
+                let rls = ctx.data::<RlsContext>().ok();
+                let input_json = gql_value_to_json(ctx.args.try_get("input")?.as_value());
+                let client_mutation_id = input_json
+                    .get("clientMutationId")
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null);
+                let global_id = input_json
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default();
+                let (decoded_type, pk_values) = decode_node_id(global_id)
+                    .map_err(|e| async_graphql::Error::new(format!("invalid id: {e}")))?;
+                if decoded_type != node_type || pk_values.len() != pk_col_names.len() {
+                    return Err(async_graphql::Error::new("invalid id for this type"));
+                }
+                let pk_columns: Vec<(String, serde_json::Value)> =
+                    pk_col_names.iter().cloned().zip(pk_values).collect();
+                let patch = input_json
+                    .get("patch")
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null);
+                let (sql, params) =
+                    mutations::update_to_sql(&pk_columns, &patch, &table_info, &schema_name);
+                let rows = db
+                    .query_with_rls(&sql, &params, rls)
+                    .await
+                    .map_err(|e| async_graphql::Error::new(format!("database error: {e}")))?;
+                let row = rows
+                    .into_iter()
+                    .next()
+                    .and_then(|r| r.get("row_to_json").cloned().or(Some(r)))
+                    .unwrap_or(serde_json::Value::Null);
+                let mut payload = serde_json::Map::new();
+                payload.insert("clientMutationId".to_string(), client_mutation_id);
+                payload.insert(table_field, row);
+                Ok(Some(FieldValue::value(serde_json_to_gql_value(
+                    &serde_json::Value::Object(payload),
+                ))))
+            })
+        },
+    )
+    .argument(InputValue::new(
+        "input",
+        TypeRef::named_nn(&input_type_name),
+    ))
 }
 
 /// Build a `delete{Type}ById` mutation keyed on the global node `id`.
@@ -3678,53 +3748,65 @@ fn build_node_id_delete_mutation(
     let pk_col_names = pk_col_names.to_vec();
     let db = Arc::clone(db);
 
-    Field::new(&field_name, TypeRef::named(&payload_type_name), move |ctx| {
-        let db = Arc::clone(&db);
-        let schema_name = schema_name.clone();
-        let table_info = table_info.clone();
-        let table_field = table_field.clone();
-        let pk_col_names = pk_col_names.clone();
-        let node_type = node_type.clone();
-        let deleted_id_key = deleted_id_key.clone();
-        FieldFuture::new(async move {
-            let rls = ctx.data::<RlsContext>().ok();
-            let input_json = gql_value_to_json(ctx.args.try_get("input")?.as_value());
-            let client_mutation_id = input_json
-                .get("clientMutationId")
-                .cloned()
-                .unwrap_or(serde_json::Value::Null);
-            let global_id = input_json.get("id").and_then(|v| v.as_str()).unwrap_or_default();
-            let (decoded_type, pk_values) = decode_node_id(global_id)
-                .map_err(|e| async_graphql::Error::new(format!("invalid id: {e}")))?;
-            if decoded_type != node_type || pk_values.len() != pk_col_names.len() {
-                return Err(async_graphql::Error::new("invalid id for this type"));
-            }
-            let pk_columns: Vec<(String, serde_json::Value)> =
-                pk_col_names.iter().cloned().zip(pk_values).collect();
-            let (sql, params) = mutations::delete_to_sql(&pk_columns, &table_info, &schema_name);
-            let rows = db.query_with_rls(&sql, &params, rls).await.map_err(|e| {
-                async_graphql::Error::new(format!("database error: {e}"))
-            })?;
-            let row = rows
-                .into_iter()
-                .next()
-                .and_then(|r| r.get("row_to_json").cloned().or(Some(r)))
-                .unwrap_or(serde_json::Value::Null);
-            let deleted_id = if row.is_null() {
-                serde_json::Value::Null
-            } else {
-                serde_json::Value::String(global_id.to_string())
-            };
-            let mut payload = serde_json::Map::new();
-            payload.insert("clientMutationId".to_string(), client_mutation_id);
-            payload.insert(deleted_id_key, deleted_id);
-            payload.insert(table_field, row);
-            Ok(Some(FieldValue::value(serde_json_to_gql_value(
-                &serde_json::Value::Object(payload),
-            ))))
-        })
-    })
-    .argument(InputValue::new("input", TypeRef::named_nn(&input_type_name)))
+    Field::new(
+        &field_name,
+        TypeRef::named(&payload_type_name),
+        move |ctx| {
+            let db = Arc::clone(&db);
+            let schema_name = schema_name.clone();
+            let table_info = table_info.clone();
+            let table_field = table_field.clone();
+            let pk_col_names = pk_col_names.clone();
+            let node_type = node_type.clone();
+            let deleted_id_key = deleted_id_key.clone();
+            FieldFuture::new(async move {
+                let rls = ctx.data::<RlsContext>().ok();
+                let input_json = gql_value_to_json(ctx.args.try_get("input")?.as_value());
+                let client_mutation_id = input_json
+                    .get("clientMutationId")
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null);
+                let global_id = input_json
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default();
+                let (decoded_type, pk_values) = decode_node_id(global_id)
+                    .map_err(|e| async_graphql::Error::new(format!("invalid id: {e}")))?;
+                if decoded_type != node_type || pk_values.len() != pk_col_names.len() {
+                    return Err(async_graphql::Error::new("invalid id for this type"));
+                }
+                let pk_columns: Vec<(String, serde_json::Value)> =
+                    pk_col_names.iter().cloned().zip(pk_values).collect();
+                let (sql, params) =
+                    mutations::delete_to_sql(&pk_columns, &table_info, &schema_name);
+                let rows = db
+                    .query_with_rls(&sql, &params, rls)
+                    .await
+                    .map_err(|e| async_graphql::Error::new(format!("database error: {e}")))?;
+                let row = rows
+                    .into_iter()
+                    .next()
+                    .and_then(|r| r.get("row_to_json").cloned().or(Some(r)))
+                    .unwrap_or(serde_json::Value::Null);
+                let deleted_id = if row.is_null() {
+                    serde_json::Value::Null
+                } else {
+                    serde_json::Value::String(global_id.to_string())
+                };
+                let mut payload = serde_json::Map::new();
+                payload.insert("clientMutationId".to_string(), client_mutation_id);
+                payload.insert(deleted_id_key, deleted_id);
+                payload.insert(table_field, row);
+                Ok(Some(FieldValue::value(serde_json_to_gql_value(
+                    &serde_json::Value::Object(payload),
+                ))))
+            })
+        },
+    )
+    .argument(InputValue::new(
+        "input",
+        TypeRef::named_nn(&input_type_name),
+    ))
 }
 
 #[cfg(test)]

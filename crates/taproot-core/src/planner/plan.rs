@@ -34,9 +34,7 @@ pub enum PlanNode {
         selections: Vec<Self>,
     },
     /// Direct column selection
-    Column {
-        name: String,
-    },
+    Column { name: String },
     /// Mutation operation
     Mutation {
         kind: MutationKind,
@@ -49,24 +47,69 @@ pub enum PlanNode {
 /// A filter expression that compiles to a SQL WHERE clause
 #[derive(Debug, Clone)]
 pub enum FilterExpr {
-    Eq { column: String, value: Value, cast: Option<String> },
-    Ne { column: String, value: Value, cast: Option<String> },
-    Gt { column: String, value: Value, cast: Option<String> },
-    Gte { column: String, value: Value, cast: Option<String> },
-    Lt { column: String, value: Value, cast: Option<String> },
-    Lte { column: String, value: Value, cast: Option<String> },
-    In { column: String, values: Vec<Value>, cast: Option<String> },
-    Like { column: String, pattern: String },
-    ILike { column: String, pattern: String },
-    IsNull { column: String, is_null: bool },
+    Eq {
+        column: String,
+        value: Value,
+        cast: Option<String>,
+    },
+    Ne {
+        column: String,
+        value: Value,
+        cast: Option<String>,
+    },
+    Gt {
+        column: String,
+        value: Value,
+        cast: Option<String>,
+    },
+    Gte {
+        column: String,
+        value: Value,
+        cast: Option<String>,
+    },
+    Lt {
+        column: String,
+        value: Value,
+        cast: Option<String>,
+    },
+    Lte {
+        column: String,
+        value: Value,
+        cast: Option<String>,
+    },
+    In {
+        column: String,
+        values: Vec<Value>,
+        cast: Option<String>,
+    },
+    Like {
+        column: String,
+        pattern: String,
+    },
+    ILike {
+        column: String,
+        pattern: String,
+    },
+    IsNull {
+        column: String,
+        is_null: bool,
+    },
     /// `<value> <op> ANY(<column>)` for array columns, e.g. `$1 = ANY("tags")`.
     /// `op` is a scalar comparison operator (`=`, `<>`, `<`, `<=`, `>`, `>=`)
-    ArrayAny { column: String, op: String, value: Value, cast: Option<String> },
+    ArrayAny {
+        column: String,
+        op: String,
+        value: Value,
+        cast: Option<String>,
+    },
     And(Vec<Self>),
     Or(Vec<Self>),
     Not(Box<Self>),
     /// Raw SQL fragment with parameters (for plugin-injected clauses)
-    Raw { sql: String, params: Vec<Value> },
+    Raw {
+        sql: String,
+        params: Vec<Value>,
+    },
 }
 
 /// Ordering direction for a column
@@ -129,14 +172,21 @@ mod tests {
             table: "users".into(),
             filter: Some(FilterExpr::Eq {
                 column: "id".into(),
-                value: serde_json::json!("abc-123"), cast: None,
+                value: serde_json::json!("abc-123"),
+                cast: None,
             }),
             order_by: None,
             limit: None,
             offset: None,
             selections: vec![],
         };
-        assert!(matches!(node, PlanNode::Scan { filter: Some(_), .. }));
+        assert!(matches!(
+            node,
+            PlanNode::Scan {
+                filter: Some(_),
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -174,7 +224,8 @@ mod tests {
         let expr = FilterExpr::And(vec![
             FilterExpr::Eq {
                 column: "name".into(),
-                value: serde_json::json!("Alice"), cast: None,
+                value: serde_json::json!("Alice"),
+                cast: None,
             },
             FilterExpr::IsNull {
                 column: "deleted_at".into(),

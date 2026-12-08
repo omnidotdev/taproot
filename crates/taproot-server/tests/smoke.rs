@@ -50,14 +50,8 @@ async fn server_handles_graphql_post() {
     .await
     .expect("introspection");
 
-    let gql_schema = build_schema(
-        &introspected,
-        &db_arc,
-        &SchemaOptions::default(),
-        &[],
-        None,
-    )
-    .expect("schema build");
+    let gql_schema = build_schema(&introspected, &db_arc, &SchemaOptions::default(), &[], None)
+        .expect("schema build");
 
     // Start server on random port
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")

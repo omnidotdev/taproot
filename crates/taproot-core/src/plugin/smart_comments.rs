@@ -1,5 +1,5 @@
-use super::tags::parse_smart_tags;
 use super::Plugin;
+use super::tags::parse_smart_tags;
 use crate::introspect::{IntrospectedSchema, TableInfo};
 
 /// Plugin that reads `@tag` directives from Postgres `COMMENT ON` statements.
