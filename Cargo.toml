@@ -38,7 +38,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["serde"] }
 async-stream = "0.3"
 base64 = "0.22"
-jsonwebtoken = "9"
+jsonwebtoken = "10"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
